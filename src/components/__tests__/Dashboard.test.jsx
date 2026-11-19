@@ -74,7 +74,7 @@ describe('Dashboard Component', () => {
     await renderDashboard();
 
     const customers = screen.getByRole('region', { name: 'Customers' });
-    const columns = ['Job', 'Customer', 'Status', 'Bid Amount', 'Bill Amount', 'Schedule Date', 'Created', 'Actions'];
+    const columns = ['Job', 'Customer', 'Status', 'Bid Amount', 'Bill Amount', 'Paid', 'Balance', 'Schedule Date', 'Created', 'Actions'];
     columns.forEach((name) => {
       const header = within(customers).getByRole('columnheader', { name });
       expect(header).toHaveClass('sticky', 'bg-white');
@@ -196,6 +196,7 @@ describe('Dashboard Component', () => {
             jobNumber: 'A-1006-J0001',
             status: 'scheduled',
             amountDue: 1200,
+            paidAmount: 200,
             scheduledDate: '2026-11-10',
             createdAt: '2026-11-09',
           }],
@@ -206,6 +207,8 @@ describe('Dashboard Component', () => {
     await renderDashboard();
 
     expect(screen.getAllByText('A-1006-J0001 · IP Cameras for property').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('$200.00').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('$1,000.00').length).toBeGreaterThan(0);
     expect(screen.getAllByRole('link', { name: 'View Details →' })[0]).toHaveAttribute(
       'href',
       '/customers/c6'

@@ -65,4 +65,13 @@ describe('totalsForJobLines', () => {
     expect(totals.amountDue).toBe(660);
     expect(totals.variance).toBe(-560);
   });
+
+  test('keeps the job tax rate when a part is added', () => {
+    const totals = totalsForJobLines(
+      { hoursWorked: 0, hourlyRate: 0, travelPay: 0, taxRate: 10, paidAmount: null },
+      [{ quantity: 1, price: 100 }]
+    );
+    expect(totals.tax).toBe(10);
+    expect(totals.amountDue).toBe(110);
+  });
 });

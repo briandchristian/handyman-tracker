@@ -147,6 +147,7 @@ describe('dashboardProjects', () => {
       jobNumber: 'A-1006-J0001',
       status: 'scheduled',
       amountDue: 1200,
+      paidAmount: 200,
       scheduledDate: '2026-11-10',
       createdAt: '2026-11-09',
     }, { _id: 'c1', name: 'Mike Dibble', accountNumber: 'A-1006' });
@@ -161,6 +162,8 @@ describe('dashboardProjects', () => {
       status: 'Scheduled',
       displayStatus: 'Scheduled',
       billAmount: 1200,
+      paidAmount: 200,
+      balance: 1000,
       scheduleDate: '2026-11-10',
       href: '/customers/c1',
     });

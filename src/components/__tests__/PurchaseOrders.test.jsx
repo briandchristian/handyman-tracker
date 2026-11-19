@@ -716,6 +716,33 @@ describe('PurchaseOrders Component - Phase 2B', () => {
     });
   });
 
+  test('sends one ADI order when Send is clicked twice', async () => {
+    let resolveOrder;
+    generateAdiOrder.mockImplementation(() => new Promise((resolve) => {
+      resolveOrder = resolve;
+    }));
+
+    render(<BrowserRouter><PurchaseOrders /></BrowserRouter>);
+
+    await waitFor(() => {
+      const poNumbers = screen.getAllByText('PO-2024-001');
+      fireEvent.click(poNumbers[0]);
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Place order with ADI' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Send order to ADI' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Send order to ADI' }));
+
+    expect(generateAdiOrder).toHaveBeenCalledTimes(1);
+    resolveOrder({
+      ReturnCode: '00',
+      ReturnMessage: 'Order 1234567890 created successfully',
+    });
+    await waitFor(() => {
+      expect(inquireAdiOrder).toHaveBeenCalled();
+    });
+  });
+
   test('should call ADI order inquiry wrapper from PO detail modal', async () => {
     render(<BrowserRouter><PurchaseOrders /></BrowserRouter>);
 

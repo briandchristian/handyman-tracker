@@ -479,6 +479,9 @@ export function PODetailModal({ po, onClose, onUpdate, onSync }) {
   });
 
   const statusSyncStarted = useRef(false);
+  // Set before the network call. React disables the button only after a render,
+  // so a second tap in that gap would place a second paid order.
+  const adiSendLock = useRef(false);
 
   // A saved tracking reply can still say Draft. Save the workflow status once on open.
   useEffect(() => {
@@ -740,8 +743,10 @@ export function PODetailModal({ po, onClose, onUpdate, onSync }) {
   };
 
   const handleAdiOrderGeneration = async () => {
-    if (placedOrder) {
-      alert(`ADI order ${adiOrderNumber.trim()} is already placed. Check status instead of sending this purchase order again.`);
+    if (adiSendLock.current || placedOrder) {
+      alert(placedOrder
+        ? `ADI order ${adiOrderNumber.trim()} is already placed. Check status instead of sending this purchase order again.`
+        : 'This purchase order is already being sent to ADI. Do not send it again.');
       setOrderConfirmOpen(false);
       return;
     }
@@ -760,6 +765,7 @@ export function PODetailModal({ po, onClose, onUpdate, onSync }) {
       return;
     }
 
+    adiSendLock.current = true;
     try {
       setAdiLoading(true);
       const payload = buildAdiGenerateOrderPayload(orderForm);
@@ -843,10 +849,17 @@ export function PODetailModal({ po, onClose, onUpdate, onSync }) {
         successAlert = `⚠️ ${message} ${pendingMessage}`;
       }
 
+      const accepted = Boolean(foundOrderNumber) || returnCode === '00' || returnCode === '0';
+      if (!accepted) adiSendLock.current = false;
+
       alert(successAlert);
     } catch (err) {
+      if (err.response?.status === 400) adiSendLock.current = false;
       const errorInfo = handleApiError(err, 'ADI order generation');
-      alert(formatErrorAlert(errorInfo));
+      const hold = adiSendLock.current
+        ? '\n\nDo not send this purchase order again until you confirm ADI did not accept it.'
+        : '';
+      alert(`${formatErrorAlert(errorInfo)}${hold}`);
     } finally {
       setAdiLoading(false);
     }

@@ -1,0 +1,73 @@
+/**
+ * Phone dev server. Vite's own HTTPS server speaks HTTP/2, and a phone that
+ * has accepted the certificate can still block the login module and stay on
+ * a white page. HTTPS stays on 5173 for the PC. The phone should use HTTP
+ * on 5174, which does not ask for a certificate.
+ */
+import http from 'node:http';
+import https from 'node:https';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createServer } from 'vite';
+import { ipv4Addresses } from './devCertificateHosts.js';
+import { loadDevCertificate } from './devCertificate.js';
+
+const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const httpsPort = 5173;
+const httpPort = 5174;
+const credentials = loadDevCertificate(rootDir);
+const httpsServer = https.createServer(credentials);
+const httpServer = http.createServer();
+
+const vite = await createServer({
+  server: {
+    middlewareMode: { server: httpsServer },
+    hmr: { server: httpsServer },
+  },
+});
+
+function logged(server, label, handler) {
+  server.on('request', (req, res) => {
+    const pathOnly = (req.url || '/').split('?')[0];
+    const started = Date.now();
+    res.on('finish', () => {
+      const interesting = res.statusCode >= 400
+        || pathOnly === '/'
+        || pathOnly.startsWith('/login')
+        || pathOnly.startsWith('/src/main');
+      if (interesting) {
+        console.log(`${label} ${res.statusCode} ${req.socket.remoteAddress} ${pathOnly} ${Date.now() - started}ms`);
+      }
+    });
+    handler(req, res);
+  });
+  server.on('error', (err) => {
+    console.error(`${label} ${err.message}`);
+    if (err.code === 'EADDRINUSE') process.exit(1);
+  });
+}
+
+logged(httpsServer, 'https', vite.middlewares);
+logged(httpServer, 'http', vite.middlewares);
+
+httpsServer.listen(httpsPort, '0.0.0.0', () => {
+  console.log(`  Local:   https://localhost:${httpsPort}/`);
+  for (const ip of ipv4Addresses(os.networkInterfaces())) {
+    if (ip !== '127.0.0.1') {
+      console.log(`  Network: https://${ip}:${httpsPort}/`);
+      console.log(`  Phone:   http://${ip}:${httpPort}/login`);
+    }
+  }
+});
+httpServer.listen(httpPort, '0.0.0.0');
+
+async function shutdown() {
+  await vite.close();
+  httpsServer.close();
+  httpServer.close();
+  process.exit(0);
+}
+
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);

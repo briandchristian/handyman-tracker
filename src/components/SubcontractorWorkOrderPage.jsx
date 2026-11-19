@@ -4,6 +4,8 @@
  * equipment, and Brinks reconciliation on this order only.
  * Quick picks saved from a job fill an equipment line: paid is the cost,
  * and the price is sold to the principal. The line stays reimbursable.
+ * On a phone each quick pick name fills the card and wraps on word boundaries.
+ * SKU, price, and paid stay whole. Add to line sits under the name, as wide as the card.
  * A reconciled order is shown in green.
  */
 import { useEffect, useMemo, useState } from 'react';
@@ -24,7 +26,7 @@ import {
 import { AlignedFormGrid, AlignedFormField } from './common/AlignedFormGrid';
 import SectionToggle from './SectionToggle';
 import { applyQuickPickToEquipment, compareQuickPicks, moveQuickPick, normalizeQuickPick, orderQuickPicks, quickPickLabel } from '../utils/quickPicks';
-import QuickPickList from './QuickPickList';
+import QuickPickList, { QuickPickName } from './QuickPickList';
 
 const money = (value) =>
   `$${(Number(value) || 0).toLocaleString('en-US', {
@@ -475,22 +477,23 @@ export default function SubcontractorWorkOrderPage() {
             >
               {(pick) => {
                 const justSaved = quickPickNotice?.ok && quickPickNotice.id === pick._id;
-                return (
-                  <>
-                    <span className="min-w-0">
-                      {quickPickLabel(pick)}
-                      {justSaved ? <span className="ml-2 font-semibold text-emerald-800">Saved</span> : null}
-                    </span>
+                return {
+                  label: (
+                    <QuickPickName pick={pick}>
+                      {justSaved ? <span className="mt-1 block font-semibold text-emerald-800">Saved</span> : null}
+                    </QuickPickName>
+                  ),
+                  actions: (
                     <button
                       type="button"
-                      className="btn-row btn-row-primary shrink-0"
+                      className="btn-row btn-row-primary"
                       aria-label={`Add ${String(pick.description || pick.sku || 'part').trim()} to the line`}
                       onClick={() => addQuickPick(pick._id)}
                     >
                       Add to line
                     </button>
-                  </>
-                );
+                  ),
+                };
               }}
             </QuickPickList>
             {form.equipmentLines.map((line, index) => (

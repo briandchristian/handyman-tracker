@@ -8,6 +8,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import axios from 'axios';
 import { jsPDF } from 'jspdf';
+import { clearSectionToggles } from '../../constants/sectionToggles';
 import CustomerDetail from '../CustomerDetail';
 
 jest.mock('axios');
@@ -81,11 +82,19 @@ async function renderPage() {
   return view;
 }
 
+async function openJobQuickPicks() {
+  const toggle = screen.getByRole('button', { name: 'Quick picks' });
+  if (toggle.getAttribute('aria-expanded') !== 'true') {
+    await userEvent.click(toggle);
+  }
+}
+
 describe('CustomerDetail', () => {
   let mockPdfDoc;
   let OriginalImage;
 
   beforeEach(() => {
+    clearSectionToggles();
     localStorage.setItem('token', 'test-token');
     jest.clearAllMocks();
     global.alert = jest.fn();
@@ -256,6 +265,46 @@ describe('CustomerDetail', () => {
     expect(await within(job).findByRole('link', { name: 'PO-2026-0004' })).toHaveAttribute('href', '/purchase-orders');
   });
 
+  test('creates one purchase order when the button is clicked twice', async () => {
+    const jobCustomer = {
+      ...customer,
+      serviceJobs: [{
+        ...customer.serviceJobs[0],
+        chargeLines: [
+          { description: 'Switch', sku: 'SW-1', quantity: 1, price: 500, paid: 180 },
+        ],
+      }],
+    };
+    axios.get.mockImplementation((url) => {
+      if (String(url).includes('/api/suppliers')) {
+        return Promise.resolve({ data: { suppliers: [{ _id: 's1', name: 'ADI' }] } });
+      }
+      return Promise.resolve({ data: jobCustomer });
+    });
+    let resolvePost;
+    axios.post.mockImplementation((url) => {
+      if (String(url).includes('/api/purchase-orders')) {
+        return new Promise((resolve) => {
+          resolvePost = resolve;
+        });
+      }
+      return Promise.resolve({ data: {} });
+    });
+    await renderPage();
+
+    const job = screen.getByTestId('job-ticket-j1');
+    await userEvent.click(within(job).getByRole('button', { name: 'Create PO' }));
+    await userEvent.selectOptions(await within(job).findByLabelText('PO supplier'), 's1');
+    const createButton = within(job).getByRole('button', { name: 'Create purchase order' });
+    fireEvent.click(createButton);
+    fireEvent.click(createButton);
+
+    const posts = axios.post.mock.calls.filter((call) => String(call[0]).includes('/api/purchase-orders'));
+    expect(posts).toHaveLength(1);
+    resolvePost({ data: { _id: 'po1', poNumber: 'PO-2026-0004' } });
+    expect(await within(job).findByRole('link', { name: 'PO-2026-0004' })).toBeInTheDocument();
+  });
+
   test('edits a job as one list of lines with price and optional cost', async () => {
     axios.get.mockResolvedValue({
       data: {
@@ -275,6 +324,11 @@ describe('CustomerDetail', () => {
     expect(screen.queryByLabelText('Project')).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Parts used' })).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Lines' })).toBeInTheDocument();
+    const editor = screen.getByRole('form', { name: 'Job ticket' });
+    const lineEdits = within(editor).getAllByRole('button', { name: 'Edit line' });
+    for (const button of lineEdits) {
+      await userEvent.click(button);
+    }
     expect(screen.getByDisplayValue('Switch')).toBeInTheDocument();
     expect(screen.getByDisplayValue('Hub')).toBeInTheDocument();
     expect(screen.getByDisplayValue('328')).toBeInTheDocument();
@@ -297,6 +351,40 @@ describe('CustomerDetail', () => {
     });
   });
 
+  test('keeps quick picks and filled lines closed until they are opened', async () => {
+    axios.get.mockImplementation((url) => {
+      if (String(url).includes('/api/quick-picks')) {
+        return Promise.resolve({
+          data: { quickPicks: [{ _id: 'qp1', description: 'Switch', sku: 'SW-1', price: 10, paid: 4 }] },
+        });
+      }
+      return Promise.resolve({ data: customer });
+    });
+    await renderPage();
+
+    await userEvent.click(within(screen.getByTestId('job-ticket-j1')).getByRole('button', { name: 'Edit' }));
+    const form = screen.getByRole('form', { name: 'Job ticket' });
+    expect(within(form).getByRole('button', { name: 'Quick picks' })).toHaveAttribute('aria-expanded', 'false');
+    expect(within(form).queryByRole('list', { name: 'Quick picks' })).not.toBeInTheDocument();
+    expect(within(form).getByLabelText('Quick pick')).not.toBeVisible();
+    expect(within(form).queryByLabelText('Line description')).not.toBeInTheDocument();
+
+    const line = within(form).getByTestId('job-line-0');
+    expect(line).toHaveTextContent('Keypad');
+    expect(line).toHaveTextContent('Qty 1');
+    expect(line).toHaveTextContent('$85.00');
+
+    await userEvent.click(within(line).getByRole('button', { name: 'Edit line' }));
+    expect(within(form).getByLabelText('Line description')).toHaveValue('Keypad');
+    await userEvent.click(within(line).getByRole('button', { name: 'Done' }));
+    expect(within(form).queryByLabelText('Line description')).not.toBeInTheDocument();
+
+    await openJobQuickPicks();
+    expect(within(form).getByRole('button', { name: 'Quick picks' })).toHaveAttribute('aria-expanded', 'true');
+    expect(await within(form).findByRole('list', { name: 'Quick picks' })).toBeVisible();
+    expect(within(form).getByLabelText('Quick pick')).toBeVisible();
+  });
+
   test('drags a quick pick above or below another and leaves the dropdown in name order', async () => {
     axios.get.mockImplementation((url) => {
       if (String(url).includes('/api/quick-picks')) {
@@ -314,6 +402,7 @@ describe('CustomerDetail', () => {
     axios.put.mockResolvedValue({ data: { quickPicks: [] } });
     await renderPage();
     await userEvent.click(screen.getByRole('button', { name: 'New job' }));
+    await openJobQuickPicks();
 
     const picks = await screen.findByRole('list', { name: 'Quick picks' });
     const rows = within(picks).getAllByRole('listitem');
@@ -366,6 +455,7 @@ describe('CustomerDetail', () => {
     await renderPage();
 
     await userEvent.click(screen.getByRole('button', { name: 'New job' }));
+    await openJobQuickPicks();
     expect(await screen.findByRole('option', { name: /Switch · SW-1/ })).toBeInTheDocument();
     await userEvent.selectOptions(screen.getByLabelText('Quick pick'), 'qp1');
 
@@ -441,6 +531,7 @@ describe('CustomerDetail', () => {
         expect.any(Object)
       );
     });
+    await openJobQuickPicks();
     expect(await screen.findByRole('option', { name: /Relay · RL-1/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Remove quick pick' })).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent('Saved to Quick Pick');
@@ -472,11 +563,25 @@ describe('CustomerDetail', () => {
     });
     await renderPage();
     await userEvent.click(screen.getByRole('button', { name: 'New job' }));
+    await openJobQuickPicks();
 
     const picks = await screen.findByRole('list', { name: 'Quick picks' });
     expect(within(picks).getByText('Not in inventory')).toBeInTheDocument();
     expect(within(picks).getByText('Out of stock')).toBeInTheDocument();
     expect(within(picks).getByText('In stock, 4 on hand')).toBeInTheDocument();
+
+    const contact = within(picks).getByText('Contact').closest('[data-quick-pick-name]');
+    expect(contact.querySelector('[data-quick-pick-title]')).toHaveTextContent('Contact');
+    expect(contact.querySelector('[data-quick-pick-title]')).not.toHaveTextContent('$32.00');
+    expect(contact.querySelector('[data-quick-pick-meta]')).toHaveTextContent('DC-1');
+    expect(within(contact).getByText('$32.00').className).toMatch(/whitespace-nowrap/);
+    expect(within(contact).getByText('paid $14.00').className).toMatch(/whitespace-nowrap/);
+    const contactRow = contact.closest('li');
+    const contactActions = contactRow.querySelector('[data-quick-pick-actions]');
+    expect(contactActions.className).toMatch(/flex-col/);
+    expect(contactActions.className).toMatch(/\[&_button\]:w-full/);
+    expect(within(contactRow).getByRole('button', { name: 'Add Contact to the line' })).toHaveTextContent('Add to line');
+    expect(within(contactRow).getByRole('button', { name: 'Remove quick pick' })).toBeInTheDocument();
 
     await userEvent.click(within(picks).getByRole('button', { name: 'Add Contact to the line' }));
     expect(screen.getByLabelText('Inventory')).toHaveValue('draw');
@@ -504,6 +609,7 @@ describe('CustomerDetail', () => {
     });
     await renderPage();
     await userEvent.click(screen.getByRole('button', { name: 'New job' }));
+    await openJobQuickPicks();
     await userEvent.click(await screen.findByRole('button', { name: 'Add to inventory' }));
 
     await waitFor(() => {
@@ -975,6 +1081,91 @@ describe('CustomerDetail', () => {
       expect(axios.post).toHaveBeenCalledWith(
         expect.stringContaining('/api/customers/c1/people'),
         expect.objectContaining({ name: 'Ada Owner', role: 'Owner' }),
+        expect.any(Object)
+      );
+    });
+  });
+
+  test('shows tax, what was paid, and the balance without opening the line list', async () => {
+    axios.get.mockResolvedValue({
+      data: {
+        ...customer,
+        serviceJobs: [{
+          ...customer.serviceJobs[0],
+          hoursWorked: 1,
+          hourlyRate: 75,
+          travelPay: 0,
+          laborPay: 75,
+          linesTotal: 85,
+          taxRate: 10,
+          tax: 8.5,
+          amountDue: 168.5,
+          paidAmount: 100,
+          paidDate: '2026-11-01',
+          chargeLines: [{ description: 'Keypad', quantity: 1, price: 85, taxable: true }],
+        }],
+      },
+    });
+    await renderPage();
+
+    const summary = screen.getByRole('region', { name: 'Customer money' });
+    expect(summary).toHaveTextContent('Owed');
+    expect(summary).toHaveTextContent('$168.50');
+    expect(summary).toHaveTextContent('Paid');
+    expect(summary).toHaveTextContent('$100.00');
+    expect(summary).toHaveTextContent('Balance');
+    expect(summary).toHaveTextContent('$68.50');
+
+    const money = within(screen.getByTestId('job-ticket-j1')).getByRole('region', { name: 'Job money' });
+    const amountGrid = within(money).getByText('Amount due').closest('.grid');
+    const balanceGrid = within(money).getByText('Balance').closest('.grid');
+    expect(summary.className).toMatch(/grid-cols-1/);
+    expect(summary.className).toMatch(/sm:grid-cols-3/);
+    expect(summary.className).not.toMatch(/(?:^|\s)grid-cols-3(?:\s|$)/);
+    expect(amountGrid.className).toMatch(/grid-cols-1/);
+    expect(amountGrid.className).toMatch(/sm:grid-cols-3/);
+    expect(amountGrid.className).toMatch(/lg:grid-cols-5/);
+    expect(amountGrid.className).not.toMatch(/(?:^|\s)grid-cols-2(?:\s|$)/);
+    expect(balanceGrid.className).toMatch(/grid-cols-1/);
+    expect(balanceGrid.className).not.toMatch(/(?:^|\s)grid-cols-2(?:\s|$)/);
+    expect(money).toHaveTextContent('Lines');
+    expect(money).toHaveTextContent('$85.00');
+    expect(money).toHaveTextContent('Labor');
+    expect(money).toHaveTextContent('$75.00');
+    expect(money).toHaveTextContent('Travel');
+    expect(money).toHaveTextContent('Tax');
+    expect(money).toHaveTextContent('$8.50');
+    expect(money).toHaveTextContent('Amount due');
+    expect(money).toHaveTextContent('$168.50');
+    expect(money.compareDocumentPosition(screen.getByRole('heading', { name: 'Notes' }))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  test('tax rate on the job changes what is owed and a line can leave the tax', async () => {
+    axios.put.mockResolvedValue({ data: { _id: 'j1' } });
+    await renderPage();
+
+    await userEvent.click(within(screen.getByTestId('job-ticket-j1')).getByRole('button', { name: 'Edit' }));
+    const editor = within(screen.getByRole('form', { name: 'Job ticket' })).getByRole('region', { name: 'Job money' });
+    expect(editor.className).toMatch(/bg-emerald-50/);
+    expect(editor.className).not.toMatch(/sticky/);
+
+    const taxRate = within(editor).getByLabelText('Tax rate (%)');
+    await userEvent.clear(taxRate);
+    await userEvent.type(taxRate, '10');
+    expect(within(editor).getByTestId('job-tax')).toHaveTextContent('$8.50');
+
+    await userEvent.click(within(screen.getByRole('form', { name: 'Job ticket' })).getByRole('button', { name: 'Edit line' }));
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Tax this line' }));
+    expect(within(editor).getByTestId('job-tax')).toHaveTextContent('$0.00');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Save job' }));
+    await waitFor(() => {
+      expect(axios.put).toHaveBeenCalledWith(
+        expect.stringContaining('/api/customers/c1/service-jobs/j1'),
+        expect.objectContaining({
+          taxRate: '10',
+          chargeLines: [expect.objectContaining({ description: 'Keypad', taxable: false })],
+        }),
         expect.any(Object)
       );
     });

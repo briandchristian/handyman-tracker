@@ -56,6 +56,12 @@ export function dashboardJobFromServiceJob(job, customer = {}) {
   const mapped = SERVICE_JOB_STATUS[String(job?.status || '').trim().toLowerCase()]
     || { status: 'Pending', displayStatus: 'Pending' };
   const amount = Number(job?.amountDue);
+  const hasPaid = !(job?.paidAmount === '' || job?.paidAmount == null);
+  const paid = hasPaid ? Number(job.paidAmount) : null;
+  const bill = Number.isFinite(amount) ? amount : undefined;
+  const balance = bill == null
+    ? undefined
+    : Math.round((bill - (Number.isFinite(paid) ? paid : 0)) * 100) / 100;
   return {
     _id: job._id,
     source: 'customer',
@@ -66,7 +72,9 @@ export function dashboardJobFromServiceJob(job, customer = {}) {
     customerId: customer._id,
     status: mapped.status,
     displayStatus: mapped.displayStatus,
-    billAmount: Number.isFinite(amount) ? amount : undefined,
+    billAmount: bill,
+    paidAmount: Number.isFinite(paid) ? paid : undefined,
+    balance,
     scheduleDate: job?.scheduledDate || null,
     createdAt: job?.createdAt || null,
     href: customer._id ? `/customers/${customer._id}` : '/customers',

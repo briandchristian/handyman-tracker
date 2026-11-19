@@ -74,6 +74,7 @@ function quotedAmountForServiceJob(job, customer) {
  * Hours times the hourly rate on the ticket are Job Profit labor.
  * That labor is already inside amount due, so it does not change billed.
  * The quote stays off billed revenue and profit.
+ * Sales tax is already inside amount due, so this record does not apply the rate again.
  * Returns null when there is nothing for accounting to post.
  */
 export function serviceJobForAccounting(job = {}, customer = {}) {

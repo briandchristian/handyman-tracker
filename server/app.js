@@ -419,6 +419,8 @@ const customerSchema = new mongoose.Schema({
     travelPay: { type: Number, default: 0 },
     laborPay: { type: Number, default: 0 },
     linesTotal: { type: Number, default: 0 },
+    taxRate: { type: Number, default: 0 },
+    tax: { type: Number, default: 0 },
     amountDue: { type: Number, default: 0 },
     chargeLines: [{
       description: String,
@@ -426,6 +428,7 @@ const customerSchema = new mongoose.Schema({
       price: Number,
       sku: { type: String, default: '' },
       paid: Number,
+      taxable: { type: Boolean, default: true },
       inventoryDisposition: { type: String, enum: ['', 'stock', 'used', 'draw'], default: '' },
       supplierId: { type: mongoose.Schema.Types.ObjectId, ref: 'Supplier' },
       inventoryItemId: { type: mongoose.Schema.Types.ObjectId, ref: 'InventoryItem' },
@@ -707,7 +710,10 @@ const purchaseOrderSchema = new mongoose.Schema({
   receivedDate: Date,
   paidDate: Date,
   createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
-  createdAt: { type: Date, default: Date.now }
+  createdAt: { type: Date, default: Date.now },
+  // Set while GenerateOrder is in flight, and kept after ADI accepts, so a second
+  // request cannot place the same purchase order again.
+  adiSendLock: { type: String, default: '' },
 });
 const PurchaseOrder = mongoose.model('PurchaseOrder', purchaseOrderSchema);
 
@@ -2930,6 +2936,16 @@ app.post('/api/suppliers/adi/order-generation', authMiddleware, async (req, res)
     }));
   };
 
+  let claimedPo = null;
+  const releaseSendLock = async () => {
+    if (!claimedPo) return;
+    await PurchaseOrder.updateOne(
+      { _id: claimedPo._id },
+      { $set: { adiSendLock: '' } }
+    );
+    claimedPo = null;
+  };
+
   try {
     const credentials = {
       apiKey: process.env.ADI_API_KEY,
@@ -2941,10 +2957,54 @@ app.post('/api/suppliers/adi/order-generation', authMiddleware, async (req, res)
       return res.status(500).json({ msg: 'ADI API credentials are not configured.' });
     }
 
+    const poNumber = body.poNumber == null ? '' : String(body.poNumber).trim();
+    if (poNumber) {
+      const existing = await PurchaseOrder.findOne({ poNumber });
+      const savedOrderNumber = existing?.adiIntegration?.adiOrderNumber
+        ? String(existing.adiIntegration.adiOrderNumber).trim()
+        : '';
+      if (savedOrderNumber) {
+        logGenerateResult(existing.adiIntegration.lastGenerateReturnCode || '', 'already placed');
+        return res.status(409).json({
+          msg: 'This purchase order was already sent to ADI.',
+          ADIOrderNumber: savedOrderNumber,
+          ReturnCode: existing.adiIntegration.lastGenerateReturnCode || '',
+          ReturnMessage: existing.adiIntegration.lastGenerateReturnMessage || '',
+        });
+      }
+      if (existing?.adiSendLock) {
+        logGenerateResult('', 'send already in progress');
+        return res.status(409).json({
+          msg: 'This purchase order is already being sent to ADI.',
+        });
+      }
+      if (existing) {
+        // Native update so a missing lock matches. Mongoose casts this query
+        // and then a brand-new purchase order looks already locked.
+        const claim = await PurchaseOrder.collection.updateOne(
+          {
+            _id: existing._id,
+            $or: [
+              { adiSendLock: { $exists: false } },
+              { adiSendLock: '' },
+              { adiSendLock: null },
+            ],
+          },
+          { $set: { adiSendLock: clientRequestId } }
+        );
+        if (claim.modifiedCount !== 1) {
+          logGenerateResult('', 'send already in progress');
+          return res.status(409).json({
+            msg: 'This purchase order is already being sent to ADI.',
+          });
+        }
+        claimedPo = existing;
+      }
+    }
+
     const {
       customerNumber,
       customerSuffix,
-      poNumber,
       referenceNumber,
       shipmentPickupIndicator,
       shipmentComplete,
@@ -2994,7 +3054,36 @@ app.post('/api/suppliers/adi/order-generation', authMiddleware, async (req, res)
     if (timestamp !== undefined) adiRequest.timestamp = timestamp;
 
     const adiResponse = await fetchAdiOrderGeneration(adiRequest);
-    logGenerateResult(adiResponse?.ReturnCode ?? '', adiResponse?.ReturnMessage ?? '');
+    const returnCode = adiResponse?.ReturnCode ?? '';
+    const returnMessage = adiResponse?.ReturnMessage ?? '';
+    const orderNumber = String(adiResponse?.ADIOrderNumber || '').trim();
+    const accepted = Boolean(orderNumber) || returnCode === '00' || returnCode === '0';
+    logGenerateResult(returnCode, returnMessage);
+
+    if (claimedPo && accepted) {
+      await PurchaseOrder.updateOne(
+        { _id: claimedPo._id },
+        {
+          $set: {
+            'adiIntegration.adiOrderNumber': orderNumber,
+            'adiIntegration.lastGenerateReturnCode': String(returnCode),
+            'adiIntegration.lastGenerateReturnMessage': String(returnMessage),
+            adiSendLock: clientRequestId,
+          },
+        }
+      );
+    } else if (claimedPo) {
+      await PurchaseOrder.updateOne(
+        { _id: claimedPo._id },
+        {
+          $set: {
+            adiSendLock: '',
+            'adiIntegration.lastGenerateReturnCode': String(returnCode),
+            'adiIntegration.lastGenerateReturnMessage': String(returnMessage),
+          },
+        }
+      );
+    }
 
     return res.json(adiResponse);
   } catch (err) {
@@ -3006,6 +3095,7 @@ app.post('/api/suppliers/adi/order-generation', authMiddleware, async (req, res)
       message.includes('cannot');
 
     if (isValidationError) {
+      await releaseSendLock();
       return res.status(400).json({ msg: message });
     }
 

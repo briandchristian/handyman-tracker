@@ -6,6 +6,17 @@ import App from './App.jsx';
 import { clearSectionToggles } from './constants/sectionToggles';
 import './index.css';
 
+window.__appStarted = true;
+document.getElementById('boot-notice')?.remove();
+
+function storedToken() {
+  try {
+    return localStorage.getItem('token');
+  } catch {
+    return null;
+  }
+}
+
 // On 401, clear auth and redirect to login so expired/invalid tokens don't leave the app stuck.
 // Reject after a short delay so: (1) if redirect succeeds, the page unloads and the reject has no effect;
 // (2) if redirect fails (e.g. blocked), callers get a rejection and the UI doesn't hang forever.
@@ -42,7 +53,7 @@ const tree = (
 
 // Prerendered HTML matches a logged-out visit. A staff session renders on the
 // client so the staff nav is not hydrated into the public markup.
-const hasSession = !!localStorage.getItem('token');
+const hasSession = !!storedToken();
 if (rootEl.hasChildNodes() && !hasSession) {
   ReactDOM.hydrateRoot(rootEl, tree);
 } else {

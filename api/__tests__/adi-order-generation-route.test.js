@@ -204,4 +204,76 @@ describe('POST /api/suppliers/adi/order-generation', () => {
     expect(response.status).toBe(400);
     expect(response.body.msg).toBe('poNumber is required');
   });
+
+  test('does not call ADI a second time while the first send for that purchase order is in flight', async () => {
+    const Supplier = mongoose.model('Supplier');
+    const PurchaseOrder = mongoose.model('PurchaseOrder');
+    const supplier = await Supplier.create({ name: 'ADI duplicate guard' });
+    await PurchaseOrder.create({
+      poNumber: 'PO-2026-0099',
+      supplier: supplier._id,
+      status: 'Draft',
+      items: [{ sku: 'CAM-1', description: 'Camera', quantity: 1, unitPrice: 20, total: 20 }],
+      subtotal: 20,
+      total: 20,
+    });
+
+    let releaseOrder;
+    fetchAdiOrderGeneration.mockImplementation(() => new Promise((resolve) => {
+      releaseOrder = resolve;
+    }));
+
+    const body = {
+      customerNumber: 'CUST001',
+      customerSuffix: '000',
+      poNumber: 'PO-2026-0099',
+      shipmentPickupIndicator: 'P',
+      orderList: [{ ItemNumber: 'CAM-1', Quantity: 1, ItemPrice: 20 }],
+    };
+
+    const firstPromise = request(app)
+      .post('/api/suppliers/adi/order-generation')
+      .set('Authorization', `Bearer ${authToken}`)
+      .send(body);
+
+    const started = await Promise.race([
+      firstPromise.then((response) => ({ done: true, response })),
+      new Promise((resolve) => {
+        const wait = () => {
+          if (fetchAdiOrderGeneration.mock.calls.length >= 1) resolve({ done: false });
+          else setTimeout(wait, 20);
+        };
+        wait();
+      }),
+    ]);
+
+    if (started.done) {
+      throw new Error(`ADI was not called. Status ${started.response.status} ${JSON.stringify(started.response.body)}`);
+    }
+
+    const second = await request(app)
+      .post('/api/suppliers/adi/order-generation')
+      .set('Authorization', `Bearer ${authToken}`)
+      .send(body);
+
+    expect(second.status).toBe(409);
+    expect(fetchAdiOrderGeneration).toHaveBeenCalledTimes(1);
+
+    releaseOrder({
+      ReturnCode: '00',
+      ReturnMessage: 'Order - 18066584 submitted successfully',
+      ADIOrderNumber: '18066584',
+    });
+    const completed = await firstPromise;
+    expect(completed.status).toBe(200);
+
+    const third = await request(app)
+      .post('/api/suppliers/adi/order-generation')
+      .set('Authorization', `Bearer ${authToken}`)
+      .send(body);
+
+    expect(third.status).toBe(409);
+    expect(third.body.ADIOrderNumber).toBe('18066584');
+    expect(fetchAdiOrderGeneration).toHaveBeenCalledTimes(1);
+  });
 });

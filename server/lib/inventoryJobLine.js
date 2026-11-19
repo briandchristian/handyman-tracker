@@ -38,12 +38,13 @@ export function lineForInventoryOnJob(item = {}, { quantity, price } = {}) {
   return { line };
 }
 
-/** Labor, travel, and every charge line, including the part just added. */
+/** Labor, travel, every charge line, and the job's sales tax, including the part just added. */
 export function totalsForJobLines(job = {}, chargeLines = []) {
   const totals = computeServiceJobTotals({
     hoursWorked: job.hoursWorked,
     hourlyRate: job.hourlyRate,
     travelPay: job.travelPay,
+    taxRate: job.taxRate,
     chargeLines,
   });
   return {

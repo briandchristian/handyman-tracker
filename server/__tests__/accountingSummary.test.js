@@ -510,6 +510,18 @@ describe('accountingSummary', () => {
     expect(summary.direct.expenses).toBe(21);
   });
 
+  test('sales tax already inside a service job amount due is not applied again', () => {
+    const ticket = serviceJobForAccounting({
+      name: 'Keypad',
+      status: 'invoiced',
+      amountDue: 171.8,
+      taxRate: 8.25,
+      paidAmount: 171.8,
+    }, { _id: 'c', name: 'Ada' });
+    expect(ticket.billAmount).toBe(171.8);
+    expect(ticket.taxRate).toBe(0);
+  });
+
   test('a scheduled ticket with no payment stays off the books', () => {
     expect(serviceJobForAccounting({
       name: 'Future visit',

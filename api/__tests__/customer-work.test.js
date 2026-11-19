@@ -1,6 +1,7 @@
 /**
  * REST for customer job tickets, bids, and projects.
  * In-memory Mongo. A bid save must not create a job.
+ * A job's tax rate is stored with the tax it produces, so the amount due still includes tax after reload.
  */
 
 import request from 'supertest';
@@ -191,6 +192,51 @@ describe('customer job tickets, bids, and projects', () => {
     expect(updated.body.variance).toBe(0);
     expect(updated.body.chargeLines).toHaveLength(1);
     expect(updated.body.chargeLines[0].description).toBe('Battery');
+  });
+
+  test('keeps the tax rate and the tax after the job is saved and reloaded', async () => {
+    const customer = await createCustomer();
+    const created = await request(app)
+      .post(`/api/customers/${customer._id}/service-jobs`)
+      .set(auth())
+      .send({
+        name: 'Replace keypad',
+        taxRate: '10',
+        chargeLines: [{ description: 'Keypad', quantity: 1, price: 85, taxable: true }],
+      });
+
+    expect(created.status).toBe(201);
+    expect(created.body.taxRate).toBe(10);
+    expect(created.body.tax).toBe(8.5);
+    expect(created.body.amountDue).toBe(93.5);
+
+    const loaded = await request(app)
+      .get(`/api/customers/${customer._id}`)
+      .set(auth());
+    const job = loaded.body.serviceJobs.find((item) => String(item._id) === String(created.body._id));
+    expect(job.taxRate).toBe(10);
+    expect(job.tax).toBe(8.5);
+    expect(job.amountDue).toBe(93.5);
+
+    const updated = await request(app)
+      .put(`/api/customers/${customer._id}/service-jobs/${created.body._id}`)
+      .set(auth())
+      .send({
+        name: 'Replace keypad',
+        taxRate: 8.25,
+        chargeLines: [{ description: 'Keypad', quantity: 1, price: 85 }],
+      });
+
+    expect(updated.status).toBe(200);
+    expect(updated.body.taxRate).toBe(8.25);
+    expect(updated.body.tax).toBe(7.01);
+    expect(updated.body.amountDue).toBe(92.01);
+
+    const reloaded = await mongoose.model('Customer').findById(customer._id);
+    const stored = reloaded.serviceJobs.id(created.body._id);
+    expect(stored.taxRate).toBe(8.25);
+    expect(stored.tax).toBe(7.01);
+    expect(stored.amountDue).toBe(92.01);
   });
 
   test('rejects a job with no name and hides the routes from customers', async () => {

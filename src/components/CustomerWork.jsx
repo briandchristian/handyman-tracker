@@ -8,15 +8,26 @@
  * Create PO copies the job lines onto a draft purchase order. Cost is the supplier price.
  * Generate bid prints the shared bid document from these lines and the quoted amount.
  * Quick pick stores a line's description, SKU, price, and paid amount for the next job.
+ * On a job, that list stays closed until Quick picks is opened.
+ * A line that already has a description, SKU, quantity, price, or paid amount shows that data until Edit line opens the fields.
+ * A blank line starts open so a new job can be typed.
  * The list keeps a dragged order. The dropdown stays in name order.
+ * On a phone each quick pick name fills the card and wraps on word boundaries.
+ * SKU, price, and paid stay whole. Add to line and Remove quick pick stack
+ * under the name, each as wide as the card.
  * Keep in inventory leaves the purchase on the shelf. Use on this job records the purchase, then uses it.
  * The line supplier is who that part was bought from.
  * Entering Line paid fills Price with that cost plus 30%. A price typed by hand stays until Line paid changes.
  * A bid line can take a quick pick. The price becomes the estimate, and paid stays off the quote.
  * Each bid line can be removed. Removing the last one leaves a blank line.
  * Quoted amount is the sum of each line, quantity times its estimate.
+ * The money panel shows lines, labor, travel, tax, amount due, paid, and balance.
+ * Tax is a percent on taxable lines. Hours and travel are not taxed.
+ * The same panel is at the top of Edit job and scrolls with the form.
+ * On a phone each money figure uses the full width so Amount due is not cut off.
+ * A line can be left out of the tax.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import axios from 'axios';
 import API_BASE_URL from '../config/api';
@@ -27,6 +38,7 @@ import {
   DEFAULT_SERVICE_JOB_STATUS,
   SERVICE_JOB_STATUSES,
   computeServiceJobTotals,
+  customerJobMoney,
   jobDraftFromBid,
   normalizeServiceJobNotes,
   serviceJobMatchesStatus,
@@ -35,7 +47,7 @@ import { formatJobLabel } from '../constants/jobIdentity';
 import { purchaseOrderDraftFromJob } from '../utils/purchaseOrders';
 import { applyQuickPick, applyQuickPickToBid, compareQuickPicks, moveQuickPick, normalizeQuickPick, orderQuickPicks, quickPickAvailability, quickPickLabel, quickPickStock } from '../utils/quickPicks';
 import { priceFromPaid } from '../utils/linePrice';
-import QuickPickList from './QuickPickList';
+import QuickPickList, { QuickPickName } from './QuickPickList';
 import {
   bidLineAmount,
   bidLinesTotal,
@@ -56,6 +68,38 @@ const signedMoney = (value) => {
   return money(amount);
 };
 
+function lineHasData(line) {
+  return [line?.description, line?.sku, line?.quantity, line?.price, line?.paid]
+    .some((value) => String(value ?? '').trim() !== '');
+}
+
+function editableLineIndexes(lines) {
+  const open = new Set();
+  (Array.isArray(lines) ? lines : []).forEach((line, index) => {
+    if (!lineHasData(line)) open.add(index);
+  });
+  return open;
+}
+
+function lineTitle(line) {
+  const description = String(line?.description || '').trim();
+  if (description) return description;
+  const sku = String(line?.sku || '').trim();
+  if (sku) return sku;
+  return 'Line';
+}
+
+function lineSummary(line) {
+  const parts = [];
+  const sku = String(line?.sku || '').trim();
+  const description = String(line?.description || '').trim();
+  if (sku && sku !== description) parts.push(sku);
+  if (String(line?.quantity ?? '').trim() !== '') parts.push(`Qty ${line.quantity}`);
+  if (String(line?.price ?? '').trim() !== '') parts.push(money(line.price));
+  if (String(line?.paid ?? '').trim() !== '') parts.push(`paid ${money(line.paid)}`);
+  return parts.join(' · ');
+}
+
 const toDateInput = (value) => {
   if (!value) return '';
   const date = new Date(value);
@@ -69,6 +113,7 @@ const emptyLine = () => ({
   quantity: '',
   price: '',
   paid: '',
+  taxable: true,
   inventoryDisposition: '',
   supplierId: '',
   inventoryItemId: '',
@@ -90,6 +135,7 @@ function emptyJob(customer) {
     travelPay: '',
     paidAmount: '',
     paidDate: '',
+    taxRate: '',
     bidId: '',
     chargeLines: [emptyLine()],
   };
@@ -107,6 +153,7 @@ function formLine(line, price) {
     quantity: line.quantity ?? '',
     price: price ?? '',
     paid: line.paid ?? '',
+    taxable: line.taxable !== false,
     inventoryDisposition: disposition,
     supplierId: supplierId ? String(supplierId) : '',
     inventoryItemId: inventoryItemId ? String(inventoryItemId) : '',
@@ -137,6 +184,7 @@ function jobFromRecord(job) {
     travelPay: job.travelPay ?? '',
     paidAmount: job.paidAmount ?? '',
     paidDate: toDateInput(job.paidDate),
+    taxRate: job.taxRate ?? '',
     bidId: job.bidId || '',
     chargeLines: linesFromJob(job),
   };
@@ -181,6 +229,83 @@ function JobField({ label, htmlFor, className = '', children }) {
   );
 }
 
+function storedAmount(value, fallback) {
+  if (value == null || value === '') return fallback;
+  const amount = Number(value);
+  return Number.isFinite(amount) ? amount : fallback;
+}
+
+function jobMoneyFromRecord(job) {
+  const computed = computeServiceJobTotals(job);
+  const paidRaw = job?.paidAmount;
+  const hasPaid = !(paidRaw === '' || paidRaw == null);
+  const amountDue = storedAmount(job?.amountDue, computed.amountDue);
+  const paid = hasPaid ? (Number(paidRaw) || 0) : null;
+  return {
+    linesTotal: storedAmount(job?.linesTotal, computed.linesTotal),
+    laborPay: storedAmount(job?.laborPay, computed.laborPay),
+    travelPay: storedAmount(job?.travelPay, computed.travelPay),
+    tax: storedAmount(job?.tax, computed.tax),
+    amountDue,
+    paid,
+    balance: amountDue - (paid || 0),
+  };
+}
+
+function MoneyFigure({ label, value, testId, emphasis = false }) {
+  return (
+    <div className="min-w-0">
+      <p className="text-xs font-medium uppercase tracking-wide text-slate-500">{label}</p>
+      <p data-testid={testId} className={`break-words ${emphasis ? 'text-xl font-bold text-slate-900' : 'text-lg font-semibold text-slate-900'}`}>{value}</p>
+    </div>
+  );
+}
+
+function JobMoneyPanel({
+  totals,
+  paid,
+  balance,
+  taxRate = '',
+  paidAmount = '',
+  paidDate = '',
+  editing = false,
+  onTaxRate,
+  onPaid,
+  onPaidDate,
+}) {
+  return (
+    <section
+      aria-label="Job money"
+      className="min-w-0 max-w-full rounded-2xl border border-emerald-200 bg-emerald-50 p-4"
+    >
+      <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+        <MoneyFigure label="Lines" value={money(totals.linesTotal)} />
+        <MoneyFigure label="Labor" value={money(totals.laborPay)} />
+        <MoneyFigure label="Travel" value={money(totals.travelPay)} />
+        <MoneyFigure label="Tax" value={money(totals.tax)} testId={editing ? 'job-tax' : undefined} />
+        <MoneyFigure label="Amount due" value={money(totals.amountDue)} emphasis />
+      </div>
+      {editing ? (
+        <div className="mt-4 grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-3">
+          <JobField label="Tax rate (%)" htmlFor="job-tax-rate">
+            <input id="job-tax-rate" type="number" min="0" step="0.01" value={taxRate} onChange={(event) => onTaxRate(event.target.value)} className={`${fieldClass} min-w-0 max-w-full`} />
+          </JobField>
+          <JobField label="Paid amount" htmlFor="job-paid">
+            <input id="job-paid" type="number" min="0" step="0.01" value={paidAmount} onChange={(event) => onPaid(event.target.value)} className={`${fieldClass} min-w-0 max-w-full`} />
+          </JobField>
+          <JobField label="Paid date" htmlFor="job-paid-date">
+            <input id="job-paid-date" type="date" value={paidDate} onChange={(event) => onPaidDate(event.target.value)} className={`${fieldClass} min-w-0 max-w-full`} />
+          </JobField>
+        </div>
+      ) : null}
+      <div className="mt-4 grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-3">
+        {editing ? null : <MoneyFigure label="Paid" value={paid == null ? '—' : money(paid)} />}
+        <MoneyFigure label="Balance" value={signedMoney(balance)} emphasis />
+      </div>
+    </section>
+  );
+}
+
 function JobSection({ title, children }) {
   return (
     <section className="border-t border-slate-200 pt-6 first:border-t-0 first:pt-0">
@@ -199,12 +324,14 @@ export default function CustomerWork({ customer, onSaved }) {
   const [statusFilter, setStatusFilter] = useState('');
   const [jobFormOpen, setJobFormOpen] = useState(false);
   const [jobForm, setJobForm] = useState(() => emptyJob(customer));
+  const [openLines, setOpenLines] = useState(() => editableLineIndexes(emptyJob(customer).chargeLines));
   const [editingJobId, setEditingJobId] = useState(null);
   const [jobError, setJobError] = useState('');
   const [noteDrafts, setNoteDrafts] = useState({});
   const [editingNote, setEditingNote] = useState(null);
   const [noteError, setNoteError] = useState('');
   const [poJobId, setPoJobId] = useState(null);
+  const poCreateLock = useRef(false);
   const [poSuppliers, setPoSuppliers] = useState([]);
   const [poSupplier, setPoSupplier] = useState('');
   const [poError, setPoError] = useState('');
@@ -278,9 +405,9 @@ export default function CustomerWork({ customer, onSaved }) {
   }, [jobFormOpen]);
 
   const liveTotals = useMemo(() => computeServiceJobTotals(jobForm), [jobForm]);
-  const liveVariance = jobForm.paidAmount === '' || jobForm.paidAmount == null
-    ? null
-    : Math.round(((Number(jobForm.paidAmount) || 0) - liveTotals.amountDue) * 100) / 100;
+  const livePaid = jobForm.paidAmount === '' || jobForm.paidAmount == null ? null : (Number(jobForm.paidAmount) || 0);
+  const liveBalance = Math.round((liveTotals.amountDue - (livePaid || 0)) * 100) / 100;
+  const customerMoney = useMemo(() => customerJobMoney(jobs), [jobs]);
 
   const reservedForPick = (pick, lines) => (Array.isArray(lines) ? lines : []).reduce((sum, line) => {
     if (line.inventoryDisposition !== 'draw') return sum;
@@ -393,6 +520,39 @@ export default function CustomerWork({ customer, onSaved }) {
     }
   };
 
+  const toggleLine = (index) => {
+    setOpenLines((open) => {
+      const next = new Set(open);
+      if (next.has(index)) next.delete(index);
+      else next.add(index);
+      return next;
+    });
+  };
+
+  const addChargeLine = () => {
+    const index = jobForm.chargeLines.length;
+    setJobForm((prev) => ({ ...prev, chargeLines: [...prev.chargeLines, emptyLine()] }));
+    setOpenLines((open) => new Set(open).add(index));
+  };
+
+  const removeChargeLine = (index) => {
+    const remaining = jobForm.chargeLines.filter((_, lineIndex) => lineIndex !== index);
+    const nextLines = remaining.length ? remaining : [emptyLine()];
+    setJobForm((prev) => ({ ...prev, chargeLines: nextLines }));
+    if (!remaining.length) {
+      setOpenLines(new Set([0]));
+      return;
+    }
+    setOpenLines((open) => {
+      const next = new Set();
+      open.forEach((lineIndex) => {
+        if (lineIndex === index) return;
+        next.add(lineIndex > index ? lineIndex - 1 : lineIndex);
+      });
+      return next;
+    });
+  };
+
   const updateJob = (field, value) => setJobForm((prev) => ({ ...prev, [field]: value }));
   const updateCharge = (index, field, value) => {
     setJobForm((prev) => ({
@@ -410,8 +570,10 @@ export default function CustomerWork({ customer, onSaved }) {
   };
 
   const resetJob = () => {
+    const next = emptyJob(customer);
     setEditingJobId(null);
-    setJobForm(emptyJob(customer));
+    setJobForm(next);
+    setOpenLines(editableLineIndexes(next.chargeLines));
     setJobError('');
     setJobFormOpen(false);
   };
@@ -516,6 +678,7 @@ export default function CustomerWork({ customer, onSaved }) {
   };
 
   const createPurchaseOrder = async (job) => {
+    if (poCreateLock.current) return;
     if (!poSupplier) {
       setPoError('Choose a supplier');
       return;
@@ -529,6 +692,7 @@ export default function CustomerWork({ customer, onSaved }) {
       setPoError('Add a line with a quantity before creating a purchase order');
       return;
     }
+    poCreateLock.current = true;
     setPoError('');
     try {
       const res = await axios.post(`${API_BASE_URL}/api/purchase-orders`, draft, auth);
@@ -536,12 +700,16 @@ export default function CustomerWork({ customer, onSaved }) {
       setPoJobId(null);
     } catch (err) {
       setPoError(err.response?.data?.msg || 'Failed to create purchase order');
+    } finally {
+      poCreateLock.current = false;
     }
   };
 
   const editJob = (job) => {
+    const next = jobFromRecord(job);
     setEditingJobId(job._id);
-    setJobForm(jobFromRecord(job));
+    setJobForm(next);
+    setOpenLines(editableLineIndexes(next.chargeLines));
     setJobError('');
     setJobFormOpen(true);
   };
@@ -664,6 +832,12 @@ export default function CustomerWork({ customer, onSaved }) {
         Jobs are single tickets with line items. Bids are quotes and stay separate.
       </p>
 
+      <section aria-label="Customer money" className="grid min-w-0 max-w-full grid-cols-1 gap-3 rounded-2xl border border-emerald-200 bg-white p-4 shadow-md sm:grid-cols-3">
+        <MoneyFigure label="Owed" value={money(customerMoney.owed)} emphasis />
+        <MoneyFigure label="Paid" value={money(customerMoney.paid)} />
+        <MoneyFigure label="Balance" value={signedMoney(customerMoney.balance)} emphasis />
+      </section>
+
       <SectionToggle title="Jobs">
         <div className="flex justify-end mb-4">
           <AlignedFormField label="Job status" htmlFor="job-status-filter">
@@ -689,6 +863,7 @@ export default function CustomerWork({ customer, onSaved }) {
             {visibleJobs.map((job) => {
               const relatedBid = (bids || []).find((bid) => job.bidId && String(bid._id) === String(job.bidId));
               const bidLabel = relatedBid ? (relatedBid.quoteNumber || relatedBid.name) : '';
+              const ticketMoney = jobMoneyFromRecord(job);
               return (
                 <article key={job._id} data-testid={`job-ticket-${job._id}`} className="rounded-2xl border border-emerald-200 bg-white p-4 shadow-md">
                   <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-3">
@@ -701,18 +876,6 @@ export default function CustomerWork({ customer, onSaved }) {
                       ) : null}
                     </div>
                     <div className="md:text-right">
-                      <p className="text-sm text-slate-600">Amount due</p>
-                      <p className="text-lg font-semibold">{money(job.amountDue)}</p>
-                      {job.paidAmount != null && job.paidAmount !== '' ? (
-                        <>
-                          <p className="text-sm text-slate-600 mt-1">Paid</p>
-                          <p className="font-semibold">{money(job.paidAmount)}</p>
-                          <p className="text-sm text-slate-600">Variance</p>
-                          <p className="font-semibold">{signedMoney(job.variance)}</p>
-                        </>
-                      ) : (
-                        <p className="text-sm text-slate-500 mt-1">Not reconciled</p>
-                      )}
                       <div className="flex gap-2 md:justify-end mt-2">
                         {purchaseOrderDraftFromJob(job).items.length > 0 ? (
                           <button type="button" className="btn-row btn-row-secondary" onClick={() => openPurchaseOrder(job)}>Create PO</button>
@@ -721,6 +884,9 @@ export default function CustomerWork({ customer, onSaved }) {
                         <button type="button" className="btn-row btn-row-danger" onClick={() => deleteJob(job)}>Delete</button>
                       </div>
                     </div>
+                  </div>
+                  <div className="mt-4">
+                    <JobMoneyPanel totals={ticketMoney} paid={ticketMoney.paid} balance={ticketMoney.balance} />
                   </div>
                   {poJobId === job._id ? (
                     <div className="mt-3 border-t border-slate-200 pt-3">
@@ -832,6 +998,18 @@ export default function CustomerWork({ customer, onSaved }) {
             </p>
           ) : null}
           {jobError ? <p role="alert" className="text-red-700">{jobError}</p> : null}
+          <JobMoneyPanel
+            editing
+            totals={liveTotals}
+            paid={livePaid}
+            balance={liveBalance}
+            taxRate={jobForm.taxRate}
+            paidAmount={jobForm.paidAmount}
+            paidDate={jobForm.paidDate}
+            onTaxRate={(value) => updateJob('taxRate', value)}
+            onPaid={(value) => updateJob('paidAmount', value)}
+            onPaidDate={(value) => updateJob('paidDate', value)}
+          />
           <JobSection title="Job">
             <JobField label="Job name" htmlFor="job-name">
               <input id="job-name" value={jobForm.name} onChange={(event) => updateJob('name', event.target.value)} className={fieldClass} />
@@ -904,6 +1082,7 @@ export default function CustomerWork({ customer, onSaved }) {
               Add to line fills an empty line, or adds another line when this one already has a part.
               In stock is used from the shelf when you save. Out of stock and parts not in inventory can still be added.
             </p>
+            <SectionToggle nested title="Quick picks">
             <JobField label="Quick pick" htmlFor="job-quick-pick">
               <select
                 id="job-quick-pick"
@@ -941,14 +1120,15 @@ export default function CustomerWork({ customer, onSaved }) {
                     ? 'font-semibold text-slate-500'
                     : 'font-semibold text-emerald-700';
                 const justSaved = quickPickLineNotice?.ok && quickPickLineNotice.id === pick._id;
-                return (
-                  <>
-                    <span className="min-w-0">
-                      {quickPickLabel(pick)}
-                      <span className={`ml-2 ${cueClass}`}>{availability.cue}</span>
-                      {justSaved ? <span className="ml-2 font-semibold text-emerald-800">Saved</span> : null}
-                    </span>
-                    <span className="flex shrink-0 gap-2">
+                return {
+                  label: (
+                    <QuickPickName pick={pick}>
+                      <span className={`mt-1 block ${cueClass}`}>{availability.cue}</span>
+                      {justSaved ? <span className="mt-1 block font-semibold text-emerald-800">Saved</span> : null}
+                    </QuickPickName>
+                  ),
+                  actions: (
+                    <>
                       <button
                         type="button"
                         className="btn-row btn-row-primary"
@@ -965,13 +1145,35 @@ export default function CustomerWork({ customer, onSaved }) {
                       <button type="button" className="btn-row btn-row-danger" onClick={() => removeQuickPick(pick)}>
                         Remove quick pick
                       </button>
-                    </span>
-                  </>
-                );
+                    </>
+                  ),
+                };
               }}
             </QuickPickList>
-            {jobForm.chargeLines.map((line, index) => (
-              <div key={`charge-${index}`} className="space-y-3 rounded-2xl border border-emerald-200 bg-white p-4 shadow-md">
+            </SectionToggle>
+            {jobForm.chargeLines.map((line, index) => {
+              const editingLine = openLines.has(index);
+              const summary = lineSummary(line);
+              return (
+              <div key={`charge-${index}`} data-testid={`job-line-${index}`} className="space-y-3 rounded-2xl border border-emerald-200 bg-white p-4 shadow-md">
+                {editingLine ? null : (
+                  <>
+                    <div>
+                      <p className="font-semibold text-slate-900">{lineTitle(line)}</p>
+                      {summary ? <p className="text-sm text-slate-600">{summary}</p> : null}
+                    </div>
+                    <div className="flex flex-wrap items-center justify-end gap-2">
+                      <button type="button" className="btn-row btn-row-secondary" onClick={() => toggleLine(index)}>
+                        Edit line
+                      </button>
+                      <button type="button" className="btn-row btn-row-danger" onClick={() => removeChargeLine(index)}>
+                        Remove line
+                      </button>
+                    </div>
+                  </>
+                )}
+                {editingLine ? (
+                <>
                 <JobField label="Line description" htmlFor={`charge-desc-${index}`}>
                   <input id={`charge-desc-${index}`} value={line.description} onChange={(event) => updateCharge(index, 'description', event.target.value)} className={fieldClass} />
                 </JobField>
@@ -989,6 +1191,14 @@ export default function CustomerWork({ customer, onSaved }) {
                     <input id={`charge-paid-${index}`} type="number" min="0" step="0.01" value={line.paid ?? ''} onChange={(event) => updateCharge(index, 'paid', event.target.value)} className={fieldClass} />
                   </JobField>
                 </div>
+                <label className="inline-flex items-center gap-2 text-sm font-medium text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={line.taxable !== false}
+                    onChange={(event) => updateCharge(index, 'taxable', event.target.checked)}
+                  />
+                  Tax this line
+                </label>
                 <div className="grid gap-3 md:grid-cols-2">
                   <JobField label="Inventory" htmlFor={`charge-inventory-${index}`}>
                     <select
@@ -1030,6 +1240,9 @@ export default function CustomerWork({ customer, onSaved }) {
                       {quickPickLineNotice.text}
                     </p>
                   ) : null}
+                  <button type="button" className="btn-row btn-row-secondary" onClick={() => toggleLine(index)}>
+                    Done
+                  </button>
                   <button
                     type="button"
                     className="btn-row btn-row-secondary"
@@ -1040,40 +1253,26 @@ export default function CustomerWork({ customer, onSaved }) {
                   <button
                     type="button"
                     className="btn-row btn-row-danger"
-                    onClick={() => setJobForm((prev) => {
-                      const next = prev.chargeLines.filter((_, lineIndex) => lineIndex !== index);
-                      return { ...prev, chargeLines: next.length ? next : [emptyLine()] };
-                    })}
+                    onClick={() => removeChargeLine(index)}
                   >
                     Remove line
                   </button>
                 </div>
+                </>
+                ) : null}
               </div>
-            ))}
+              );
+            })}
             <button
               type="button"
               className="btn-secondary"
-              onClick={() => setJobForm((prev) => ({ ...prev, chargeLines: [...prev.chargeLines, emptyLine()] }))}
+              onClick={addChargeLine}
             >
               Add line
             </button>
           </JobSection>
 
-          <JobSection title="Payment">
-            <div className="grid gap-3 md:grid-cols-2">
-              <JobField label="Paid amount" htmlFor="job-paid">
-                <input id="job-paid" type="number" min="0" step="0.01" value={jobForm.paidAmount} onChange={(event) => updateJob('paidAmount', event.target.value)} className={fieldClass} />
-              </JobField>
-              <JobField label="Paid date" htmlFor="job-paid-date">
-                <input id="job-paid-date" type="date" value={jobForm.paidDate} onChange={(event) => updateJob('paidDate', event.target.value)} className={fieldClass} />
-              </JobField>
-            </div>
-            <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-3 text-sm leading-relaxed text-slate-700">
-              Labor {money(liveTotals.laborPay)} · Lines {money(liveTotals.linesTotal)} · Cost {money(liveTotals.lineCost)} · Amount due {money(liveTotals.amountDue)}
-              {liveVariance == null ? ' · Not reconciled' : ` · Variance ${signedMoney(liveVariance)}`}
-            </p>
-          </JobSection>
-          <div className="sticky bottom-0 z-10 -mx-4 flex gap-2 border-t border-slate-200 bg-white/95 px-4 py-3 backdrop-blur md:static md:mx-0 md:border-0 md:bg-transparent md:px-0 md:py-0">
+          <div className="flex gap-2">
             <button type="submit" className="btn-primary">{editingJobId ? 'Save job' : 'Add job'}</button>
             {editingJobId ? (
               <button type="button" className="btn-secondary" onClick={resetJob}>Cancel</button>
@@ -1206,19 +1405,19 @@ export default function CustomerWork({ customer, onSaved }) {
               label="Bid quick picks"
               className="mb-3"
             >
-              {(pick) => (
-                <>
-                  <span className="min-w-0">{quickPickLabel(pick)}</span>
+              {(pick) => ({
+                label: <QuickPickName pick={pick} />,
+                actions: (
                   <button
                     type="button"
-                    className="btn-row btn-row-primary shrink-0"
+                    className="btn-row btn-row-primary"
                     aria-label={`Add ${String(pick.description || pick.sku || 'part').trim()} to the bid line`}
                     onClick={() => addQuickPickToBid(pick._id)}
                   >
                     Add to line
                   </button>
-                </>
-              )}
+                ),
+              })}
             </QuickPickList>
             {bidForm.lines.map((line, index) => (
               <AlignedFormGrid key={`bid-line-${index}`} className="mb-2">

@@ -3,7 +3,9 @@
  * Paid is optional and is the cost once the item is bought.
  * Keep in inventory purchases the line onto the shelf. Use on this job purchases it and then uses it.
  * The supplier is who the part was bought from. A price alone stays a charge.
- * Amount due is hours × rate + travel + line prices. Variance is paid − due.
+ * Amount due is hours × rate + travel + line prices + sales tax.
+ * Sales tax is the job's tax rate on taxable lines. Hours and travel are not taxed.
+ * A line is taxable unless it is marked off. Balance is amount due minus what the customer paid.
  * A bid is a separate quote until it is imported into a job. A project only groups tickets.
  * Job notes are a list. A single saved sentence stays as the first note.
  */
@@ -134,6 +136,15 @@ export function linesTotal(lines = []) {
   return money((Array.isArray(lines) ? lines : []).reduce((sum, line) => sum + chargeLineTotal(line), 0));
 }
 
+function lineIsTaxable(line) {
+  return line?.taxable !== false;
+}
+
+/** Sales tax uses line charges that are still taxable. Hours and travel stay out. */
+export function taxableLinesTotal(lines = []) {
+  return money((Array.isArray(lines) ? lines : []).filter(lineIsTaxable).reduce((sum, line) => sum + chargeLineTotal(line), 0));
+}
+
 function blank(value) {
   return value === '' || value == null;
 }
@@ -160,6 +171,7 @@ function normalizedJobLine(line = {}, { priceFromSold = false } = {}) {
     quantity,
     price,
     ...(hasPaid ? { paid: asNonNegative(paidRaw) } : {}),
+    ...(line?.taxable === false ? { taxable: false } : {}),
     ...(line?.inventoryDisposition === 'stock' || line?.inventoryDisposition === 'used' || line?.inventoryDisposition === 'draw'
       ? { inventoryDisposition: line.inventoryDisposition }
       : {}),
@@ -192,6 +204,7 @@ export function serviceJobLines(job = {}) {
     quantity: line?.quantity,
     price: line?.price,
     paid: line?.paid,
+    ...(line?.taxable === false ? { taxable: false } : {}),
     inventoryDisposition: line?.inventoryDisposition || '',
     supplierId: line?.supplierId || '',
     inventoryItemId: line?.inventoryItemId,
@@ -202,6 +215,7 @@ export function serviceJobLines(job = {}) {
     quantity: line?.quantity,
     price: line?.sold,
     paid: line?.paid,
+    ...(line?.taxable === false ? { taxable: false } : {}),
     inventoryDisposition: line?.inventoryDisposition || '',
     supplierId: line?.supplierId || '',
     inventoryItemId: line?.inventoryItemId,
@@ -230,19 +244,37 @@ export function withInventoryIds(lines = [], synced = []) {
   });
 }
 
-export function computeServiceJobTotals({ hoursWorked, hourlyRate, travelPay, chargeLines, parts } = {}) {
+export function computeServiceJobTotals({ hoursWorked, hourlyRate, travelPay, chargeLines, parts, taxRate } = {}) {
   const lines = normalizeServiceJobLines({ chargeLines, parts });
   const labor = laborPay({ hoursWorked, hourlyRate });
   const travel = asNonNegative(travelPay);
   const charges = linesTotal(lines);
+  const taxable = taxableLinesTotal(lines);
   const lineCost = partPaidTotal(lines);
+  const rate = asNonNegative(taxRate);
+  const tax = money(taxable * (rate / 100));
   return {
     laborPay: labor,
     travelPay: travel,
     linesTotal: charges,
+    taxableTotal: taxable,
+    taxRate: rate,
+    tax,
     lineCost,
-    amountDue: money(labor + travel + charges),
+    amountDue: money(labor + travel + charges + tax),
   };
+}
+
+/** Owed is the sum of amount due. Paid skips a ticket with no payment yet. */
+export function customerJobMoney(jobs = []) {
+  const list = Array.isArray(jobs) ? jobs : [];
+  const owed = money(list.reduce((sum, job) => sum + (Number(job?.amountDue) || 0), 0));
+  const paid = money(list.reduce((sum, job) => {
+    const amount = job?.paidAmount;
+    if (amount === '' || amount == null) return sum;
+    return sum + (Number(amount) || 0);
+  }, 0));
+  return { owed, paid, balance: money(owed - paid) };
 }
 
 function readNonNegative(value, label) {
@@ -270,6 +302,8 @@ export function validateServiceJob(input = {}) {
   if (hourlyRate?.error) return hourlyRate;
   const travelPay = readNonNegative(input.travelPay, 'travelPay');
   if (travelPay?.error) return travelPay;
+  const taxRate = readNonNegative(input.taxRate, 'taxRate');
+  if (taxRate?.error) return taxRate;
 
   const paidRaw = input.paidAmount;
   const hasPaid = !(paidRaw === '' || paidRaw == null);
@@ -286,7 +320,7 @@ export function validateServiceJob(input = {}) {
   if (paidDate?.error) return { error: paidDate.error };
 
   const chargeLines = normalizeServiceJobLines(input);
-  const totals = computeServiceJobTotals({ hoursWorked, hourlyRate, travelPay, chargeLines });
+  const totals = computeServiceJobTotals({ hoursWorked, hourlyRate, travelPay, chargeLines, taxRate });
 
   const value = {
     name,

@@ -28,8 +28,12 @@ import ScrollToTop from './components/ScrollToTop';
 import { isPublicPath } from './constants/publicRoutes';
 
 function readStored(key) {
-  if (typeof localStorage === 'undefined') return null;
-  return localStorage.getItem(key);
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
 }
 
 function App() {

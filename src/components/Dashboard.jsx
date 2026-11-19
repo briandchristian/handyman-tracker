@@ -43,9 +43,26 @@ function shownStatus(job) {
 }
 
 function moneyText(value) {
+  if (value == null || value === '') return '—';
   const amount = Number(value);
   if (!Number.isFinite(amount)) return '—';
   return `$${amount.toLocaleString('en-US', { minimumFractionDigits: 2 })}`;
+}
+
+function rowPaid(project) {
+  if (project?.paidAmount != null && project.paidAmount !== '') return Number(project.paidAmount);
+  if (project?.paidToDate != null && project.paidToDate !== '') return Number(project.paidToDate);
+  return null;
+}
+
+function rowBalance(project) {
+  if (project?.balance != null && project.balance !== '' && Number.isFinite(Number(project.balance))) {
+    return Number(project.balance);
+  }
+  const bill = Number(project?.billAmount);
+  if (!Number.isFinite(bill)) return null;
+  const paid = rowPaid(project);
+  return Math.round((bill - (paid || 0)) * 100) / 100;
 }
 
 function countNote(visible, total) {
@@ -342,6 +359,14 @@ export default function Dashboard() {
                       </span>
                     </div>
                     <div className="flex justify-between">
+                      <span className="text-gray-600">Paid:</span>
+                      <span className="text-black">{moneyText(rowPaid(project))}</span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-gray-600">Balance:</span>
+                      <span className="text-black">{moneyText(rowBalance(project))}</span>
+                    </div>
+                    <div className="flex justify-between">
                       <span className="text-gray-600">Schedule Date:</span>
                       <span className="text-black">
                         {project.scheduleDate
@@ -380,6 +405,8 @@ export default function Dashboard() {
                     <th className={customerColumnHeaderClass}>Status</th>
                     <th className={customerColumnHeaderClass}>Bid Amount</th>
                     <th className={customerColumnHeaderClass}>Bill Amount</th>
+                    <th className={customerColumnHeaderClass}>Paid</th>
+                    <th className={customerColumnHeaderClass}>Balance</th>
                     <th className={customerColumnHeaderClass}>Schedule Date</th>
                     <th className={customerColumnHeaderClass}>Created</th>
                     <th className={customerColumnHeaderClass}>Actions</th>
@@ -415,6 +442,8 @@ export default function Dashboard() {
                           ? `$${project.billAmount.toLocaleString('en-US', { minimumFractionDigits: 2 })}`
                           : '-'}
                       </td>
+                      <td className="border-b border-gray-100 bg-white p-3 text-black text-sm group-hover:bg-gray-50">{moneyText(rowPaid(project))}</td>
+                      <td className="border-b border-gray-100 bg-white p-3 text-black text-sm group-hover:bg-gray-50">{moneyText(rowBalance(project))}</td>
                       <td className="border-b border-gray-100 bg-white p-3 text-black text-sm group-hover:bg-gray-50">
                         {project.scheduleDate
                           ? format(new Date(project.scheduleDate), 'MMM d, yyyy')

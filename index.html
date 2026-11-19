@@ -70,6 +70,56 @@
     </noscript>
     <!-- End Meta Pixel Code -->
     <div id="root"></div>
+    <div id="boot-notice"></div>
+    <script>
+      // Kept outside #root. Writing into #root makes React hydrate this note
+      // instead of painting the login page. Dev ports only.
+      (function () {
+        if (location.port !== '5173' && location.port !== '5174') return;
+        var notice = document.getElementById('boot-notice');
+        function show(message, includeHttpLink) {
+          if (!notice || window.__appStarted) return;
+          notice.textContent = '';
+          var box = document.createElement('div');
+          box.style.cssText = 'font-family:sans-serif;padding:24px;color:#0f172a;max-width:28rem';
+          var title = document.createElement('h1');
+          title.style.cssText = 'font-size:1.25rem;margin:0 0 12px';
+          title.textContent = 'Login did not start';
+          var body = document.createElement('p');
+          body.style.cssText = 'margin:0;line-height:1.5';
+          body.textContent = message;
+          box.appendChild(title);
+          box.appendChild(body);
+          if (includeHttpLink) {
+            var link = document.createElement('a');
+            link.href = 'http://' + location.hostname + ':5174/login';
+            link.textContent = link.href;
+            var hint = document.createElement('p');
+            hint.style.cssText = 'margin:12px 0 0;line-height:1.5';
+            hint.appendChild(document.createTextNode('Open '));
+            hint.appendChild(link);
+            hint.appendChild(document.createTextNode('.'));
+            box.appendChild(hint);
+          }
+          notice.appendChild(box);
+        }
+        window.addEventListener('error', function (event) {
+          show((event && event.message) || 'The login script failed.', location.port === '5173');
+        });
+        window.setTimeout(function () {
+          if (window.__appStarted) {
+            if (notice) notice.remove();
+            return;
+          }
+          show(
+            location.port === '5174'
+              ? 'The login script has not finished loading.'
+              : 'This phone blocked the secure login script.',
+            location.port === '5173'
+          );
+        }, 12000);
+      })();
+    </script>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

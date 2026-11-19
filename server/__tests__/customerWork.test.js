@@ -1,6 +1,7 @@
 /**
  * Customer jobs are single tickets with charge lines, opened like a work order.
- * Amount due is hours × rate + travel + charge lines. Variance is paid − due.
+ * Amount due is hours × rate + travel + charge lines + sales tax on taxable lines.
+ * Hours and travel are not taxed. Balance for a customer is amount due minus what they paid.
  * A bid is a quote with its own total. A project only groups tickets.
  */
 
@@ -10,6 +11,7 @@ import {
   DEFAULT_SERVICE_JOB_STATUS,
   SERVICE_JOB_STATUS_VALUES,
   computeServiceJobTotals,
+  customerJobMoney,
   nextCustomerRecordNumber,
   planRollup,
   serviceJobMatchesStatus,
@@ -184,6 +186,46 @@ describe('customer job tickets', () => {
     expect(totals.linesTotal).toBe(500);
     expect(totals.lineCost).toBe(0);
     expect(totals.amountDue).toBe(500);
+  });
+
+  test('adds sales tax on taxable lines and leaves labor and travel untaxed', () => {
+    const totals = computeServiceJobTotals({
+      hoursWorked: 2,
+      hourlyRate: 50,
+      travelPay: 10,
+      taxRate: 10,
+      chargeLines: [
+        { description: 'Keypad', quantity: 1, price: 85 },
+        { description: 'Trip labor', quantity: 1, price: 40, taxable: false },
+      ],
+    });
+    expect(totals.linesTotal).toBe(125);
+    expect(totals.taxableTotal).toBe(85);
+    expect(totals.tax).toBe(8.5);
+    expect(totals.taxRate).toBe(10);
+    expect(totals.laborPay).toBe(100);
+    expect(totals.amountDue).toBe(243.5);
+  });
+
+  test('stores a tax rate and keeps a line out of the tax', () => {
+    const checked = validateServiceJob({
+      name: 'Keypad',
+      taxRate: 8.25,
+      chargeLines: [{ description: 'Labor', quantity: 1, price: 100, taxable: false }],
+    });
+    expect(checked.error).toBeUndefined();
+    expect(checked.value.taxRate).toBe(8.25);
+    expect(checked.value.tax).toBe(0);
+    expect(checked.value.amountDue).toBe(100);
+    expect(checked.value.chargeLines[0].taxable).toBe(false);
+    expect(validateServiceJob({ name: 'Keypad', taxRate: -1 }).error).toMatch(/tax/i);
+  });
+
+  test('sums what a customer owes and what they have paid', () => {
+    expect(customerJobMoney([
+      { amountDue: 160, paidAmount: 100 },
+      { amountDue: 40, paidAmount: null },
+    ])).toEqual({ owed: 200, paid: 100, balance: 100 });
   });
 });
 
