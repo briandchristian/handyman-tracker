@@ -385,8 +385,8 @@ export default function Inventory() {
         </div>
       )}
 
-      {/* Inventory Table */}
-      <div className="bg-white border border-gray-300 rounded-lg shadow-sm overflow-hidden">
+      {/* Inventory Table. The name row stays under the nav while the list scrolls. */}
+      <div className="bg-white border border-gray-300 rounded-lg shadow-sm">
         {filteredItems.length === 0 ? (
           <div className="p-8 text-center">
             <p className="text-gray-600 mb-4 text-base md:text-sm">
@@ -417,7 +417,16 @@ export default function Inventory() {
           </div>
         ) : (
           <>
-            {/* Mobile Card Layout */}
+            {/* Mobile Card Layout. The column names stay on screen while the cards scroll. */}
+            <div
+              role="row"
+              aria-label="Inventory columns"
+              className="sticky top-[84px] z-20 flex flex-wrap gap-x-4 gap-y-1 border-b border-gray-200 bg-gray-50 px-4 py-3 text-sm font-semibold text-black shadow-sm md:hidden lg:top-[65px]"
+            >
+              {['Item Name', 'Part number', 'Category', 'Stock', 'Unit price', 'Status', 'Supplier', 'Actions'].map((label) => (
+                <span key={label}>{label}</span>
+              ))}
+            </div>
             <div className="md:hidden space-y-4 p-4">
               {filteredItems.map(item => {
                 const stockStatus = getStockStatus(item);
@@ -505,19 +514,16 @@ export default function Inventory() {
               })}
             </div>
 
-            {/* Desktop Table Layout */}
-            <div className="hidden md:block overflow-x-auto">
-              <table className="w-full border-collapse min-w-[1024px]">
+            {/* Desktop Table Layout. border-separate lets the header stick to the page. */}
+            <div className="hidden md:block">
+              <table className="w-full border-separate border-spacing-0 min-w-[1024px]">
                 <thead>
-                  <tr className="border-b border-gray-200 bg-gray-50">
-                    <th className="text-left p-4 text-black font-semibold text-sm">Item Name</th>
-                    <th className="text-left p-4 text-black font-semibold text-sm">Part number</th>
-                    <th className="text-left p-4 text-black font-semibold text-sm">Category</th>
-                    <th className="text-left p-4 text-black font-semibold text-sm">Stock</th>
-                    <th className="text-left p-4 text-black font-semibold text-sm">Unit price</th>
-                    <th className="text-left p-4 text-black font-semibold text-sm">Status</th>
-                    <th className="text-left p-4 text-black font-semibold text-sm">Supplier</th>
-                    <th className="text-left p-4 text-black font-semibold text-sm">Actions</th>
+                  <tr>
+                    {['Item Name', 'Part number', 'Category', 'Stock', 'Unit price', 'Status', 'Supplier', 'Actions'].map((label) => (
+                      <th key={label} className="sticky top-[84px] z-20 border-b border-gray-200 bg-gray-50 p-4 text-left text-sm font-semibold text-black lg:top-[65px]">
+                        {label}
+                      </th>
+                    ))}
                   </tr>
                 </thead>
                 <tbody>

@@ -166,6 +166,29 @@ describe('Inventory Component - Phase 2C', () => {
     expect(screen.queryByText('Par Level:')).not.toBeInTheDocument();
   });
 
+  test('keeps the inventory column names in view while the list scrolls', async () => {
+    render(<BrowserRouter><Inventory /></BrowserRouter>);
+
+    await waitFor(() => {
+      expect(screen.getByRole('columnheader', { name: 'Item Name' })).toBeInTheDocument();
+    });
+
+    const columns = ['Item Name', 'Part number', 'Category', 'Stock', 'Unit price', 'Status', 'Supplier', 'Actions'];
+    columns.forEach((name) => {
+      expect(screen.getByRole('columnheader', { name })).toHaveClass('sticky', 'bg-gray-50', 'top-[84px]', 'lg:top-[65px]');
+    });
+
+    const table = screen.getByRole('table');
+    expect(table.parentElement).not.toHaveClass('overflow-x-auto');
+    expect(table.parentElement.parentElement).not.toHaveClass('overflow-hidden');
+
+    const phoneColumns = screen.getByRole('row', { name: 'Inventory columns' });
+    expect(phoneColumns).toHaveClass('sticky', 'bg-gray-50', 'md:hidden', 'top-[84px]', 'lg:top-[65px]');
+    columns.forEach((name) => {
+      expect(within(phoneColumns).getByText(name)).toBeInTheDocument();
+    });
+  });
+
   test('should open adjust stock modal when clicked', async () => {
     render(<BrowserRouter><Inventory /></BrowserRouter>);
     
