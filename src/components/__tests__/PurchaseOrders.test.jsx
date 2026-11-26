@@ -1398,6 +1398,52 @@ describe('PurchaseOrders Component - Phase 2B', () => {
     );
   });
 
+  test('receives stock from Mark as Received and keeps tax and shipping out of job cost', async () => {
+    axios.post.mockResolvedValue({ data: { status: 'Received' } });
+    render(
+      <BrowserRouter>
+        <PODetailModal po={mockPOData[1]} onClose={jest.fn()} onUpdate={jest.fn()} onSync={jest.fn()} />
+      </BrowserRouter>
+    );
+    expect(await screen.findByText(/Tax and shipping \$25\.39 are not in job cost/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /spread onto part cost/i })).toBeDisabled();
+    fireEvent.click(screen.getByText(/Mark as Received/i));
+    await waitFor(() => {
+      expect(axios.post).toHaveBeenCalledWith(
+        expect.stringContaining('/api/purchase-orders/po2/receive'),
+        {},
+        expect.any(Object)
+      );
+    });
+  });
+
+  test('spreads tax onto part cost and pays a received order', async () => {
+    axios.post.mockResolvedValue({ data: { po: { status: 'Paid' }, landedCostApplied: true } });
+    render(
+      <BrowserRouter>
+        <PODetailModal po={mockPOData[2]} onClose={jest.fn()} onUpdate={jest.fn()} onSync={jest.fn()} />
+      </BrowserRouter>
+    );
+    const spread = await screen.findByRole('button', { name: /spread onto part cost/i });
+    expect(spread).toBeEnabled();
+    fireEvent.click(spread);
+    await waitFor(() => {
+      expect(axios.post).toHaveBeenCalledWith(
+        expect.stringContaining('/api/purchase-orders/po3/spread-landed-cost'),
+        {},
+        expect.any(Object)
+      );
+    });
+    fireEvent.click(screen.getByText(/Mark as Paid/i));
+    await waitFor(() => {
+      expect(axios.post).toHaveBeenCalledWith(
+        expect.stringContaining('/api/purchase-orders/po3/pay'),
+        {},
+        expect.any(Object)
+      );
+    });
+  });
+
   test('PODetailModal should not violate hook order on valid-to-invalid po rerender', async () => {
     const onClose = jest.fn();
     const onUpdate = jest.fn();

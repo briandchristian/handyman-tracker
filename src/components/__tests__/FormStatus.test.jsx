@@ -12,4 +12,12 @@ describe('FormStatus', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Invalid email or password.');
     expect(screen.getByTestId('form-status')).toBeInTheDocument();
   });
+
+  test('shows a green status when a save completes', () => {
+    render(<FormStatus message="Job saved" tone="success" />);
+    const status = screen.getByRole('status');
+    expect(status).toHaveTextContent('Job saved');
+    expect(status.className).toMatch(/bg-emerald-100/);
+    expect(status.className).toMatch(/text-emerald-800/);
+  });
 });

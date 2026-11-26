@@ -11,6 +11,7 @@ import { Link } from 'react-router-dom';
 import { format } from 'date-fns';
 import API_BASE_URL from '../config/api';
 import SectionToggle from './SectionToggle';
+import FormStatus from './FormStatus';
 
 const token = () => localStorage.getItem('token');
 const auth = () => ({ headers: { Authorization: `Bearer ${token()}` } });
@@ -22,6 +23,7 @@ export default function InstallationHistory() {
   const [loading, setLoading] = useState(true);
   const [selectedIds, setSelectedIds] = useState(new Set());
   const [editing, setEditing] = useState(null);
+  const [saveNotice, setSaveNotice] = useState('');
   const [editForm, setEditForm] = useState({ summary: '', details: '', completedAt: '' });
   const [saving, setSaving] = useState(false);
 
@@ -88,6 +90,7 @@ export default function InstallationHistory() {
       const payload = { summary: editForm.summary, details: editForm.details };
       if (editForm.completedAt) payload.completedAt = new Date(editForm.completedAt).toISOString();
       await axios.put(`${API_BASE_URL}/api/installation-history/${editing._id}`, payload, auth());
+      setSaveNotice('History saved');
       setEditing(null);
       fetchHistory();
     } catch (err) {
@@ -143,6 +146,7 @@ export default function InstallationHistory() {
         </div>
         <h1 className="text-2xl font-bold">Installation & Service History</h1>
       </div>
+      <FormStatus message={saveNotice} tone="success" />
 
       <p className="text-gray-600 mb-4">
         Completed projects are logged here. You can edit entries; all admin edits are recorded. Export to CSV below.

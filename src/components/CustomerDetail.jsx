@@ -13,6 +13,7 @@ import CustomerWork from './CustomerWork';
 import CustomerPeople from './CustomerPeople';
 import { CUSTOMER_KINDS, customerKindLabel } from '../constants/customerPeople';
 import SectionToggle from './SectionToggle';
+import FormStatus from './FormStatus';
 
 function formatPhoneNumber(value) {
   const phoneNumber = String(value || '').replace(/\D/g, '');
@@ -27,6 +28,7 @@ export default function CustomerDetail() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [editingContact, setEditingContact] = useState(false);
+  const [contactNotice, setContactNotice] = useState('');
   const [contact, setContact] = useState({
     name: '',
     email: '',
@@ -34,6 +36,7 @@ export default function CustomerDetail() {
     address: '',
     accountNumber: '',
     kind: '',
+    taxExempt: false,
   });
 
   const auth = { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } };
@@ -45,6 +48,7 @@ export default function CustomerDetail() {
       });
       setCustomer(res.data);
       setError('');
+      return res.data;
     } catch (err) {
       const message = err.response?.status === 404
         ? 'Customer not found'
@@ -68,8 +72,10 @@ export default function CustomerDetail() {
       address: customer.address || '',
       accountNumber: customer.accountNumber || '',
       kind: customer.kind || '',
+      taxExempt: Boolean(customer.taxExempt),
     });
     setEditingContact(true);
+    setContactNotice('');
   };
 
   const saveContact = async () => {
@@ -85,8 +91,10 @@ export default function CustomerDetail() {
         address: contact.address.trim(),
         accountNumber: contact.accountNumber.trim(),
         kind: contact.kind,
+        taxExempt: contact.taxExempt === true,
       }, auth);
       setEditingContact(false);
+      setContactNotice('Contact saved');
       await loadCustomer();
     } catch (err) {
       alert('Failed to update customer: ' + (err.response?.data?.msg || err.message));
@@ -131,6 +139,7 @@ export default function CustomerDetail() {
             <button type="button" onClick={startEditContact} className="btn-secondary">Edit contact</button>
           ) : null}
         </div>
+        <FormStatus message={contactNotice} tone="success" />
         {editingContact ? (
           <div className="space-y-3">
             <AlignedFormGrid>
@@ -163,6 +172,15 @@ export default function CustomerDetail() {
                   ))}
                 </select>
               </AlignedFormField>
+              <AlignedFormField label="Tax exempt" htmlFor="contact-tax-exempt" className="col-span-12 md:col-span-4">
+                <input
+                  id="contact-tax-exempt"
+                  type="checkbox"
+                  checked={contact.taxExempt === true}
+                  onChange={(e) => setContact({ ...contact, taxExempt: e.target.checked })}
+                  className="h-5 w-5"
+                />
+              </AlignedFormField>
             </AlignedFormGrid>
             <div className="flex gap-2">
               <button type="button" onClick={saveContact} className="btn-primary">Save contact</button>
@@ -181,6 +199,10 @@ export default function CustomerDetail() {
                 {customerKindLabel(customer.kind) || '—'}
                 {customer.kind === 'individual' ? ' — a person and their home' : ''}
               </dd>
+            </div>
+            <div>
+              <dt className="text-slate-500">Tax exempt</dt>
+              <dd>{customer.taxExempt ? 'Yes' : 'No'}</dd>
             </div>
           </dl>
         )}

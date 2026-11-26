@@ -515,11 +515,51 @@ describe('accountingSummary', () => {
       name: 'Keypad',
       status: 'invoiced',
       amountDue: 171.8,
+      tax: 13.1,
       taxRate: 8.25,
       paidAmount: 171.8,
     }, { _id: 'c', name: 'Ada' });
     expect(ticket.billAmount).toBe(171.8);
     expect(ticket.taxRate).toBe(0);
+    expect(ticket.salesTax).toBe(13.1);
+    const summary = buildAccountingSummary({ projects: [ticket] });
+    expect(summary.jobs[0]).toMatchObject({ billed: 171.8, tax: 13.1 });
+    expect(summary.taxCollected).toBe(13.1);
+  });
+
+  test('a Brinks deposit does not count equipment revenue a second time', () => {
+    const summary = buildAccountingSummary({
+      projects: [
+        subcontractorPartsJob({
+          _id: 'wo1',
+          workOrderNumber: 'BRK-9',
+          equipmentLines: [{ description: 'Contact', quantity: 1, cost: 8, sold: 15 }],
+        }),
+      ],
+      checkingLines: [{
+        postedDate: '2026-06-03',
+        amount: 100,
+        status: 'categorized',
+        categoryCode: 'INCOME',
+        subcontractorWorkOrderId: 'wo1',
+      }],
+    });
+    expect(summary.jobs[0].billed).toBe(15);
+    expect(summary.period.subcontractorIncome).toBe(85);
+    expect(summary.period.revenue).toBe(100);
+  });
+
+  test('a scheduled ticket with parts has not collected sales tax yet', () => {
+    const ticket = serviceJobForAccounting({
+      name: 'Panel',
+      status: 'scheduled',
+      amountDue: 40,
+      tax: 3,
+      paidAmount: null,
+      parts: [{ description: 'Contact', quantity: 1, paid: 8, sold: 20 }],
+    }, { name: 'Ada' });
+    expect(ticket.salesTax).toBe(0);
+    expect(buildAccountingSummary({ projects: [ticket] }).taxCollected).toBe(0);
   });
 
   test('a scheduled ticket with no payment stays off the books', () => {

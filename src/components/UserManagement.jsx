@@ -3,6 +3,7 @@ import axios from 'axios';
 import API_BASE_URL from '../config/api';
 import { format } from 'date-fns';
 import SectionToggle from './SectionToggle';
+import FormStatus from './FormStatus';
 
 export default function UserManagement() {
   const [users, setUsers] = useState([]);
@@ -15,6 +16,7 @@ export default function UserManagement() {
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [passwordError, setPasswordError] = useState('');
+  const [saveNotice, setSaveNotice] = useState('');
 
   useEffect(() => {
     fetchCurrentUser();
@@ -82,7 +84,7 @@ export default function UserManagement() {
         { headers: { Authorization: `Bearer ${token}` } }
       );
       
-      alert(`✅ ${username} has been approved!`);
+      setSaveNotice(`${username} approved`);
       fetchUsers();
       fetchPendingUsers();
     } catch (err) {
@@ -120,7 +122,7 @@ export default function UserManagement() {
         { headers: { Authorization: `Bearer ${token}` } }
       );
       
-      alert(`⬆️ ${username} has been promoted to Super Admin!`);
+      setSaveNotice(`${username} promoted`);
       fetchUsers();
     } catch (err) {
       alert(`❌ Failed to promote user: ${err.response?.data?.msg || err.message}`);
@@ -180,7 +182,7 @@ export default function UserManagement() {
         { headers: { Authorization: `Bearer ${token}` } }
       );
 
-      alert(`🔑 Password updated for ${passwordResetUser.username}`);
+      setSaveNotice(`Password saved for ${passwordResetUser.username}`);
       closePasswordReset();
     } catch (err) {
       setPasswordError(err.response?.data?.msg || err.message || 'Failed to reset password');
@@ -229,6 +231,7 @@ export default function UserManagement() {
       <div className="mb-6">
         <h1 className="text-2xl md:text-3xl font-bold text-black mt-4">User Management</h1>
         <p className="text-gray-600 mt-2 text-sm md:text-base">Manage admin users and approve pending requests</p>
+        <FormStatus message={saveNotice} tone="success" />
       </div>
 
       {/* Tabs */}

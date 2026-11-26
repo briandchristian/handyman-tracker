@@ -13,6 +13,7 @@ import {
   DEFAULT_PRINCIPAL,
   SUBCONTRACTOR_STATUSES,
   filterWorkOrders,
+  waitingOnPrincipal,
   workOrderIsReconciled,
 } from '../constants/subcontractorWorkOrders';
 import { AlignedFormField } from './common/AlignedFormGrid';
@@ -155,7 +156,12 @@ export default function SubcontractorJobs() {
                           <p className="font-semibold">{signedMoney(order.variance)}</p>
                         </>
                       ) : (
-                        <p className="text-sm text-slate-500 mt-1">Not reconciled</p>
+                        <div className="mt-1">
+                          <p className="text-sm text-slate-500">Brinks has not paid</p>
+                          {waitingOnPrincipal(order) != null ? (
+                            <p className="text-sm">Waiting on Brinks {money(waitingOnPrincipal(order))}</p>
+                          ) : null}
+                        </div>
                       )}
                       <div className="mt-2">
                         <Link to={`/subcontractor/${order._id}?edit=1`} className="btn-staff text-sm">

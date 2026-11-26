@@ -10,6 +10,7 @@ import {
   inquireAdiOrder,
 } from '../services/adiSupplierApi';
 import SectionToggle from './SectionToggle';
+import FormStatus from './FormStatus';
 import {
   adiAllowedLabel,
   adiCurrentStatusLabel,
@@ -76,6 +77,7 @@ export default function PurchaseOrders() {
   const [statusFilter, setStatusFilter] = useState(DEFAULT_PO_FILTER);
   const [selectedPO, setSelectedPO] = useState(null);
   const [showModal, setShowModal] = useState(false);
+  const [saveNotice, setSaveNotice] = useState('');
 
   const statuses = ['Draft', 'Sent', 'Confirmed', 'Received', 'Paid', 'Cancelled'];
 
@@ -130,6 +132,7 @@ export default function PurchaseOrders() {
 
   return (
     <div className="p-4 md:p-6 text-black max-w-6xl mx-auto">
+      <FormStatus message={saveNotice} tone="success" />
       {/* Header */}
       <div className="mb-6">
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 mb-4">
@@ -367,9 +370,10 @@ export default function PurchaseOrders() {
             setShowModal(false);
             setSelectedPO(null);
           }}
-          onUpdate={() => {
+          onUpdate={(message) => {
             setShowModal(false);
             setSelectedPO(null);
+            if (typeof message === 'string' && message) setSaveNotice(message);
             fetchPOs();
           }}
           onSync={(id, patch) => {
@@ -477,6 +481,7 @@ export function PODetailModal({ po, onClose, onUpdate, onSync }) {
     shipping: po?.shipping || 0,
     total: po?.total || 0,
   });
+  const [landedApplied, setLandedApplied] = useState(Boolean(po?.landedCostApplied));
 
   const statusSyncStarted = useRef(false);
   // Set before the network call. React disables the button only after a render,
@@ -918,28 +923,49 @@ export function PODetailModal({ po, onClose, onUpdate, onSync }) {
   const handleUpdateStatus = async (newStatus) => {
     try {
       const token = localStorage.getItem('token');
-      const updates = { status: newStatus, notes, adiIntegration: buildAdiIntegrationPayload() };
+      const headers = { Authorization: `Bearer ${token}` };
 
-      // Auto-set dates based on status
-      if (newStatus === 'Received' && !receivedDate) {
-        updates.receivedDate = new Date().toISOString();
-        setReceivedDate(format(new Date(), 'yyyy-MM-dd'));
+      if (newStatus === 'Received') {
+        const response = await axios.post(
+          `${API_BASE_URL}/api/purchase-orders/${po._id}/receive`,
+          {},
+          { headers }
+        );
+        setStatus(response.data?.status || 'Received');
+        if (!receivedDate) setReceivedDate(format(new Date(), 'yyyy-MM-dd'));
+      } else if (newStatus === 'Paid') {
+        const response = await axios.post(
+          `${API_BASE_URL}/api/purchase-orders/${po._id}/pay`,
+          {},
+          { headers }
+        );
+        setStatus(response.data?.po?.status || 'Paid');
+        if (!paidDate) setPaidDate(format(new Date(), 'yyyy-MM-dd'));
+      } else {
+        const updates = { status: newStatus, notes, adiIntegration: buildAdiIntegrationPayload() };
+        await axios.put(`${API_BASE_URL}/api/purchase-orders/${po._id}`, updates, { headers });
+        setStatus(newStatus);
       }
-      if (newStatus === 'Paid' && !paidDate) {
-        updates.paidDate = new Date().toISOString();
-        setPaidDate(format(new Date(), 'yyyy-MM-dd'));
-      }
 
-      await axios.put(`${API_BASE_URL}/api/purchase-orders/${po._id}`, updates, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-
-      setStatus(newStatus);
-      alert(`✅ Status updated to ${newStatus}`);
-      onUpdate();
+      onUpdate(`Status updated to ${newStatus}`);
     } catch (err) {
       console.error('Error updating PO:', err);
-      alert('❌ Failed to update purchase order');
+      alert(`❌ ${err.response?.data?.msg || 'Failed to update purchase order'}`);
+    }
+  };
+
+  const spreadLandedCost = async () => {
+    try {
+      const token = localStorage.getItem('token');
+      await axios.post(
+        `${API_BASE_URL}/api/purchase-orders/${po._id}/spread-landed-cost`,
+        {},
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      setLandedApplied(true);
+      onUpdate('Tax and shipping are on the part cost');
+    } catch (err) {
+      alert(`❌ ${err.response?.data?.msg || 'Failed to spread tax and shipping'}`);
     }
   };
 
@@ -961,8 +987,7 @@ export function PODetailModal({ po, onClose, onUpdate, onSync }) {
         }
       );
 
-      alert('✅ Purchase order updated!');
-      onUpdate();
+      onUpdate('Purchase order saved');
     } catch (err) {
       console.error('Error updating PO:', err);
       alert('❌ Failed to update purchase order');
@@ -1634,6 +1659,25 @@ export function PODetailModal({ po, onClose, onUpdate, onSync }) {
                     </tr>
                   </tfoot>
               </table>
+              {(Number(displayTotals.tax) || 0) + (Number(displayTotals.shipping) || 0) > 0 ? (
+                <div className="mt-3 text-sm text-black">
+                  <p>
+                    Tax and shipping ${((Number(displayTotals.tax) || 0) + (Number(displayTotals.shipping) || 0)).toFixed(2)} are not in job cost.
+                  </p>
+                  {landedApplied ? (
+                    <p className="mt-1">Already on the part cost. The supplier bill is unchanged.</p>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={spreadLandedCost}
+                      disabled={status !== 'Received' && status !== 'Paid'}
+                      className="mt-2 bg-slate-800 text-white px-3 py-2 rounded disabled:opacity-50"
+                    >
+                      Spread onto part cost
+                    </button>
+                  )}
+                </div>
+              ) : null}
             </div>
           </SectionToggle>
 

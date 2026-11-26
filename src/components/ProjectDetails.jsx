@@ -24,6 +24,7 @@ import { getLastIssuedBidQuoteNumber, getNextBidQuoteNumber } from '../utils/bid
 import { moveBidMaterial } from '../utils/bidMaterialsOrder';
 import { bidPartLinkTone, inventoryPartKeySet } from '../utils/inventoryFromBid';
 import SectionToggle from './SectionToggle';
+import FormStatus from './FormStatus';
 import { clearSectionToggles } from '../constants/sectionToggles';
 import { fetchAdiPriceInventory } from '../services/adiSupplierApi';
 import {
@@ -59,6 +60,7 @@ export default function ProjectDetails() {
   const [project, setProject] = useState(null);
   const [customer, setCustomer] = useState(null);
   const [error, setError] = useState(null);
+  const [saveNotice, setSaveNotice] = useState('');
   const [loading, setLoading] = useState(true);
   const [bidAmount, setBidAmount] = useState('');
   const [billAmount, setBillAmount] = useState('');
@@ -127,6 +129,7 @@ export default function ProjectDetails() {
   });
 
   const fetchProject = useCallback(async (options = {}) => {
+    if (typeof options.saved === 'string' && options.saved) setSaveNotice(options.saved);
     const silent = options.silent === true;
     try {
       if (!silent) setLoading(true);
@@ -229,7 +232,7 @@ export default function ProjectDetails() {
         { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } }
       );
       setBidAmount('');
-      fetchProject();
+      fetchProject({ saved: 'Saved' });
     } catch (err) {
       console.error('Error submitting bid:', err);
       alert('Failed to submit bid: ' + (err.response?.data?.msg || err.message));
@@ -247,7 +250,7 @@ export default function ProjectDetails() {
         { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } }
       );
       setBillAmount('');
-      fetchProject();
+      fetchProject({ saved: 'Saved' });
     } catch (err) {
       console.error('Error submitting bill:', err);
       alert('Failed to submit bill: ' + (err.response?.data?.msg || err.message));
@@ -266,7 +269,7 @@ export default function ProjectDetails() {
         { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } }
       );
       setPaidToDateAmount('');
-      fetchProject();
+      fetchProject({ saved: 'Saved' });
     } catch (err) {
       console.error('Error submitting paid amount:', err);
       alert('Failed to record payment: ' + (err.response?.data?.msg || err.message));
@@ -285,7 +288,7 @@ export default function ProjectDetails() {
         { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } }
       );
       setTaxRateAmount('');
-      fetchProject();
+      fetchProject({ saved: 'Saved' });
     } catch (err) {
       console.error('Error submitting tax rate:', err);
       alert('Failed to save tax rate: ' + (err.response?.data?.msg || err.message));
@@ -303,7 +306,7 @@ export default function ProjectDetails() {
         { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } }
       );
       setScheduleDate('');
-      fetchProject();
+      fetchProject({ saved: 'Saved' });
     } catch (err) {
       console.error('Error submitting schedule:', err);
       alert('Failed to schedule job: ' + (err.response?.data?.msg || err.message));
@@ -317,7 +320,7 @@ export default function ProjectDetails() {
           {}, 
           { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } }
         );
-        fetchProject();
+        fetchProject({ saved: 'Saved' });
       } catch (err) {
         console.error('Error marking project as completed:', err);
         alert('Failed to mark project as completed: ' + (err.response?.data?.msg || err.message));
@@ -342,7 +345,7 @@ export default function ProjectDetails() {
         { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } }
       );
       setNewMaterial({ item: '', quantity: 0, cost: 0, sold: '', markup: 0 });
-      fetchProject();
+      fetchProject({ saved: 'Saved' });
     } catch (err) {
       console.error('Error adding material:', err);
       alert('Failed to add material: ' + (err.response?.data?.msg || err.message));
@@ -366,7 +369,7 @@ export default function ProjectDetails() {
         { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } }
       );
       setNewBidMaterial({ item: '', quantity: '', estimate: '', sku: '' });
-      fetchProject();
+      fetchProject({ saved: 'Saved' });
     } catch (err) {
       console.error('Error adding bid worksheet line:', err);
       alert('Failed to add bid worksheet line: ' + (err.response?.data?.msg || err.message));
@@ -381,7 +384,7 @@ export default function ProjectDetails() {
         { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } }
       );
       if (editingBidMaterialId === bidMaterialId) cancelEditBidMaterial();
-      fetchProject();
+      fetchProject({ saved: 'Saved' });
     } catch (err) {
       console.error('Error deleting bid worksheet line:', err);
       alert('Failed to delete bid worksheet line: ' + (err.response?.data?.msg || err.message));
@@ -426,7 +429,7 @@ export default function ProjectDetails() {
         { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } }
       );
       cancelEditBidMaterial();
-      fetchProject();
+      fetchProject({ saved: 'Saved' });
     } catch (err) {
       console.error('Error updating bid worksheet line:', err);
       alert('Failed to update bid worksheet line: ' + (err.response?.data?.msg || err.message));
@@ -467,7 +470,7 @@ export default function ProjectDetails() {
         },
         { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } }
       );
-      fetchProject();
+      fetchProject({ saved: 'Saved' });
     } catch (err) {
       console.error('Error checking bid worksheet price:', err);
       alert(priceUpdateFailureMessage(err));
@@ -529,7 +532,7 @@ export default function ProjectDetails() {
         {},
         { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } }
       );
-      fetchProject();
+      fetchProject({ saved: 'Saved' });
     } catch (err) {
       console.error('Error copying bid worksheet:', err);
       alert('Failed to copy bid worksheet: ' + (err.response?.data?.msg || err.message));
@@ -620,7 +623,7 @@ export default function ProjectDetails() {
         costCenterCode: 'FUEL',
         description: '',
       });
-      fetchProject();
+      fetchProject({ saved: 'Saved' });
     } catch (err) {
       console.error('Error adding job expense:', err);
       alert('Failed to add expense: ' + (err.response?.data?.msg || err.message));
@@ -652,7 +655,7 @@ export default function ProjectDetails() {
         workType: 'install',
         notes: '',
       });
-      fetchProject();
+      fetchProject({ saved: 'Saved' });
     } catch (err) {
       console.error('Error adding job hours:', err);
       alert('Failed to add hours: ' + (err.response?.data?.msg || err.message));
@@ -709,7 +712,7 @@ export default function ProjectDetails() {
         { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } }
       );
       cancelEditExpense();
-      fetchProject();
+      fetchProject({ saved: 'Saved' });
     } catch (err) {
       console.error('Error updating job expense:', err);
       alert('Failed to update expense: ' + (err.response?.data?.msg || err.message));
@@ -723,7 +726,7 @@ export default function ProjectDetails() {
         headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
       });
       if (editingExpenseId === expenseId) cancelEditExpense();
-      fetchProject();
+      fetchProject({ saved: 'Saved' });
     } catch (err) {
       console.error('Error deleting job expense:', err);
       alert('Failed to delete expense: ' + (err.response?.data?.msg || err.message));
@@ -771,7 +774,7 @@ export default function ProjectDetails() {
         headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
       });
       cancelEditLabor();
-      fetchProject();
+      fetchProject({ saved: 'Saved' });
     } catch (err) {
       console.error('Error updating job hours:', err);
       alert('Failed to update hours: ' + (err.response?.data?.msg || err.message));
@@ -785,7 +788,7 @@ export default function ProjectDetails() {
         headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
       });
       if (editingLaborId === laborId) cancelEditLabor();
-      fetchProject();
+      fetchProject({ saved: 'Saved' });
     } catch (err) {
       console.error('Error deleting job hours:', err);
       alert('Failed to delete hours: ' + (err.response?.data?.msg || err.message));
@@ -841,7 +844,7 @@ export default function ProjectDetails() {
         await axios.delete(`${API_BASE_URL}/api/customers/${customerId}/projects/${projectId}/materials/${materialId}`, { 
           headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } 
         });
-        fetchProject();
+        fetchProject({ saved: 'Saved' });
       } catch (err) {
         console.error('Error deleting material:', err);
         alert('Failed to delete material: ' + (err.response?.data?.msg || err.message));
@@ -908,7 +911,7 @@ export default function ProjectDetails() {
       );
 
       cancelEditMaterial();
-      fetchProject();
+      fetchProject({ saved: 'Saved' });
     } catch (err) {
       console.error('Error updating material:', err);
       alert('Failed to update material: ' + (err.response?.data?.msg || err.message));
@@ -922,7 +925,7 @@ export default function ProjectDetails() {
         { taxable: material.taxable === false },
         { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } }
       );
-      fetchProject();
+      fetchProject({ saved: 'Saved' });
     } catch (err) {
       console.error('Error updating material taxable flag:', err);
       alert('Failed to update taxable status: ' + (err.response?.data?.msg || err.message));
@@ -979,7 +982,7 @@ export default function ProjectDetails() {
           { text: `Last quote number issued: ${quoteNum}` },
           { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } }
         );
-        fetchProject();
+        fetchProject({ saved: 'Saved' });
       } catch (err) {
         console.error('Error saving bid quote note:', err);
       }
@@ -1104,7 +1107,7 @@ export default function ProjectDetails() {
         { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } }
       );
       setNewNote('');
-      fetchProject();
+      fetchProject({ saved: 'Saved' });
     } catch (err) {
       console.error('Error adding note:', err);
       const msg = err.response?.data?.msg || err.response?.data?.error;
@@ -1139,7 +1142,7 @@ export default function ProjectDetails() {
         { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } }
       );
       cancelEditNote();
-      fetchProject();
+      fetchProject({ saved: 'Saved' });
     } catch (err) {
       console.error('Error updating note:', err);
       alert('Failed to update note: ' + (err.response?.data?.msg || err.message));
@@ -1155,7 +1158,7 @@ export default function ProjectDetails() {
       if (editingNoteId === String(noteId)) {
         cancelEditNote();
       }
-      fetchProject();
+      fetchProject({ saved: 'Saved' });
     } catch (err) {
       console.error('Error deleting note:', err);
       alert('Failed to delete note: ' + (err.response?.data?.msg || err.message));
@@ -1221,7 +1224,7 @@ export default function ProjectDetails() {
         { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } }
       );
       setEditingProjectInfo(false);
-      fetchProject();
+      fetchProject({ saved: 'Saved' });
     } catch (err) {
       console.error('Error updating project:', err);
       alert('Failed to update job: ' + (err.response?.data?.msg || err.message));
@@ -1278,6 +1281,7 @@ export default function ProjectDetails() {
 
   return (
     <div className="p-4 sm:p-6 text-black max-w-6xl mx-auto min-w-0 overflow-x-hidden">
+      <FormStatus message={saveNotice} tone="success" />
       <div data-testid="project-top-actions" className="mb-4">
         <Link to="/customers" className="btn-staff text-center">Back to Customers</Link>
       </div>

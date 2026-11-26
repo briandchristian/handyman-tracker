@@ -45,6 +45,7 @@ module.exports = {
     '/node_modules/',
     '/dist/',
     '/coverage/',
+    '/workflow/',
     // Temporarily ignore these tests until they're fixed
     // 'api/__tests__/server-utils.test.js',
     // 'api/__tests__/auth-routes.test.js',

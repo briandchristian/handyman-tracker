@@ -37,7 +37,9 @@ import { categorizeCheckingLine, inventoryReleaseError, noteOnCheckingLine, pars
 import { subcontractorJobForAccounting, syncPartLines } from './lib/jobParts.js';
 import { stockStillOwed, syncServiceJobInventory } from './lib/jobLineInventory.js';
 import { lineForInventoryOnJob, totalsForJobLines } from './lib/inventoryJobLine.js';
-import { normalizeServiceJobLines, serviceJobLines } from './lib/customerWork.js';
+import { purchaseOrderMoney } from './lib/purchaseOrderMoney.js';
+import { applyLandedCostToLines, landedCostShares } from './lib/landedCost.js';
+import { computeServiceJobTotals, normalizeServiceJobLines, serviceJobLines } from './lib/customerWork.js';
 import { reorderByIds } from '../src/utils/bidMaterialsOrder.js';
 import { inventoryItemsFromBidLines, inventoryConflictMessage } from '../src/utils/inventoryFromBid.js';
 import { mergedInventoryFields } from '../src/utils/inventoryIdentity.js';
@@ -64,6 +66,7 @@ import {
   SUBCONTRACTOR_STATUS_VALUES,
   filterWorkOrdersByStatus,
   isKnownStatus,
+  reconcileVariance,
   validateWorkOrder,
 } from './lib/subcontractorWorkOrders.js';
 import { registerCustomerWorkRoutes } from './lib/customerWorkRoutes.js';
@@ -324,6 +327,8 @@ const customerSchema = new mongoose.Schema({
     enum: ['', 'business', 'individual'],
     default: '',
   },
+  // A church or school is billed with no sales tax, even when a rate is sent.
+  taxExempt: { type: Boolean, default: false },
   people: [{
     name: String,
     role: { type: String, default: '' },
@@ -643,6 +648,8 @@ const purchaseOrderSchema = new mongoose.Schema({
   tax: Number,
   shipping: Number,
   total: Number,
+  // True after tax and shipping have been added to part cost. The supplier total stays the bill.
+  landedCostApplied: { type: Boolean, default: false },
   notes: String,
   // ADI integration metadata so inquiry can be re-run later without re-entering IDs.
   adiIntegration: {
@@ -1894,6 +1901,9 @@ app.put('/api/customers/:id', authMiddleware, adminMiddleware, async (req, res) 
         return res.status(400).json({ msg: 'Customer type must be a business or a private individual' });
       }
       customer.kind = kind;
+    }
+    if (req.body.taxExempt !== undefined) {
+      customer.taxExempt = req.body.taxExempt === true;
     }
     
     await customer.save();
@@ -3206,8 +3216,12 @@ async function generatePONumber() {
 app.post('/api/purchase-orders', authMiddleware, async (req, res) => {
   try {
     const poNumber = await generatePONumber();
+    const priced = Array.isArray(req.body?.items) && req.body.items.length
+      ? purchaseOrderMoney(req.body)
+      : {};
     const po = new PurchaseOrder({
       ...req.body,
+      ...priced,
       poNumber,
       createdBy: req.user.id
     });
@@ -3229,14 +3243,39 @@ app.post('/api/purchase-orders', authMiddleware, async (req, res) => {
 // Update purchase order
 app.put('/api/purchase-orders/:id', authMiddleware, async (req, res) => {
   try {
+    const existing = await PurchaseOrder.findById(req.params.id);
+    if (!existing) {
+      return res.status(404).json({ msg: 'Purchase order not found' });
+    }
+    const patch = { ...req.body };
+    delete patch.landedCostApplied;
+    let nextTotal = null;
+    if (Array.isArray(req.body?.items) && req.body.items.length) {
+      const priced = purchaseOrderMoney(req.body);
+      Object.assign(patch, priced);
+      nextTotal = priced.total;
+    }
+    const previousStatus = existing.status;
+    const nextStatus = patch.status || previousStatus;
+    const previousTotal = Number(existing.total) || 0;
     const po = await PurchaseOrder.findByIdAndUpdate(
       req.params.id,
-      req.body,
+      patch,
       { new: true }
     ).populate('supplier', 'name');
-    
-    if (!po) {
-      return res.status(404).json({ msg: 'Purchase order not found' });
+
+    if (existing.supplier) {
+      let spendDelta = 0;
+      if (previousStatus !== 'Cancelled' && nextStatus !== 'Cancelled' && nextTotal != null) {
+        spendDelta = nextTotal - previousTotal;
+      } else if (previousStatus !== 'Cancelled' && nextStatus === 'Cancelled') {
+        spendDelta = -previousTotal;
+      } else if (previousStatus === 'Cancelled' && nextStatus !== 'Cancelled') {
+        spendDelta = nextTotal != null ? nextTotal : previousTotal;
+      }
+      if (spendDelta) {
+        await Supplier.updateOne({ _id: existing.supplier }, { $inc: { totalSpent: spendDelta } });
+      }
     }
     res.json(po);
   } catch (err) {
@@ -3330,6 +3369,81 @@ app.post('/api/purchase-orders/:id/pay', authMiddleware, async (req, res) => {
     res.json({ po: populated, payment });
   } catch (err) {
     console.error('Error paying purchase order:', err);
+    res.status(500).json({ msg: 'Server error', error: err.message });
+  }
+});
+
+function plainChargeLine(line) {
+  const source = typeof line?.toObject === 'function' ? line.toObject() : (line || {});
+  return {
+    description: source.description || '',
+    sku: source.sku || '',
+    quantity: source.quantity,
+    price: source.price,
+    ...(source.paid != null && source.paid !== '' ? { paid: source.paid } : {}),
+    ...(source.taxable === false ? { taxable: false } : {}),
+    ...(source.inventoryDisposition ? { inventoryDisposition: source.inventoryDisposition } : {}),
+    ...(source.supplierId ? { supplierId: source.supplierId } : {}),
+    ...(source.inventoryItemId ? { inventoryItemId: source.inventoryItemId } : {}),
+  };
+}
+
+app.post('/api/purchase-orders/:id/spread-landed-cost', authMiddleware, async (req, res) => {
+  try {
+    const po = await PurchaseOrder.findById(req.params.id);
+    if (!po) {
+      return res.status(404).json({ msg: 'Purchase order not found' });
+    }
+    if (po.status !== 'Received' && po.status !== 'Paid') {
+      return res.status(400).json({ msg: 'Receive the order before spreading tax and shipping' });
+    }
+    if (po.landedCostApplied) {
+      return res.status(400).json({ msg: 'Tax and shipping are already on the part cost' });
+    }
+    const shares = landedCostShares(po.items, { tax: po.tax, shipping: po.shipping });
+    if (!shares.some((share) => share.perUnit > 0)) {
+      return res.status(400).json({ msg: 'This order has no tax or shipping to spread' });
+    }
+
+    let jobsUpdated = 0;
+    const customers = await Customer.find({});
+    for (const customer of customers) {
+      let changed = false;
+      for (const job of customer.serviceJobs || []) {
+        const current = (job.chargeLines || []).map(plainChargeLine);
+        const applied = applyLandedCostToLines(current, shares);
+        if (!applied.updated) continue;
+        const totals = computeServiceJobTotals({
+          hoursWorked: job.hoursWorked,
+          hourlyRate: job.hourlyRate,
+          travelPay: job.travelPay,
+          chargeLines: applied.lines,
+          taxRate: job.taxRate,
+        });
+        job.chargeLines = applied.lines;
+        job.laborPay = totals.laborPay;
+        job.linesTotal = totals.linesTotal;
+        job.tax = totals.tax;
+        job.amountDue = totals.amountDue;
+        job.variance = reconcileVariance(totals.amountDue, job.paidAmount);
+        job.markModified('chargeLines');
+        jobsUpdated += applied.updated;
+        changed = true;
+      }
+      if (changed) await customer.save();
+    }
+
+    for (const share of shares) {
+      if (!share.sku || !(share.perUnit > 0)) continue;
+      await InventoryItem.updateOne({ sku: share.sku }, { $set: { lastPrice: share.landedUnit } });
+    }
+
+    po.landedCostApplied = true;
+    await po.save();
+    const populated = await PurchaseOrder.findById(po._id).populate('supplier', 'name');
+    res.json({ po: populated, jobsUpdated });
+  } catch (err) {
+    console.error('Error spreading landed cost:', err);
     res.status(500).json({ msg: 'Server error', error: err.message });
   }
 });
@@ -3781,6 +3895,7 @@ app.post('/api/inventory/:id/add-to-job', authMiddleware, async (req, res) => {
     job.parts = [];
     job.laborPay = totals.laborPay;
     job.linesTotal = totals.linesTotal;
+    job.tax = totals.tax;
     job.amountDue = totals.amountDue;
     job.variance = totals.variance;
     await customer.save();
@@ -4496,11 +4611,40 @@ app.delete('/api/subcontractor-work-orders/:id', authMiddleware, adminMiddleware
   }
 });
 
+const COMPLETED_SERVICE_JOB_STATUSES = new Set(['completed', 'invoiced', 'paid']);
+
+/**
+ * A finished service job belongs on the installation history.
+ * Updating the same job again does not add a second row.
+ */
+async function recordServiceJobHistory(customer, job) {
+  if (!COMPLETED_SERVICE_JOB_STATUSES.has(String(job?.status || ''))) return;
+  const existing = await ServiceHistory.findOne({
+    customerId: customer._id,
+    projectId: job._id,
+  });
+  if (existing) return;
+  const site = [job.siteName, job.siteAddress, job.siteCity].map((part) => String(part || '').trim()).filter(Boolean);
+  await ServiceHistory.create({
+    customerId: customer._id,
+    projectId: job._id,
+    customerName: customer.name || '',
+    customerPhone: customer.phone || '',
+    customerAddress: customer.address || '',
+    projectName: job.name || '',
+    summary: site.join(', ') || job.name || '',
+    details: job.jobNumber ? `Job ${job.jobNumber}` : '',
+    type: serviceHistoryTypeFromProjectWorkType(job.workType),
+    completedAt: job.completedDate || new Date(),
+  });
+}
+
 registerCustomerWorkRoutes(app, {
   Customer,
   authMiddleware,
   adminMiddleware,
   syncInventory: syncServiceJobParts,
+  onServiceJobSaved: recordServiceJobHistory,
 });
 registerCustomerPeopleRoutes(app, { Customer, authMiddleware, adminMiddleware });
 

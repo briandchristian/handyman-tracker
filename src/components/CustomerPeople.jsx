@@ -7,6 +7,7 @@ import axios from 'axios';
 import API_BASE_URL from '../config/api';
 import { AlignedFormGrid, AlignedFormField } from './common/AlignedFormGrid';
 import SectionToggle from './SectionToggle';
+import FormStatus from './FormStatus';
 
 function formatPhoneNumber(value) {
   const phoneNumber = String(value || '').replace(/\D/g, '');
@@ -24,6 +25,7 @@ export default function CustomerPeople({ customer, onSaved }) {
   const [formOpen, setFormOpen] = useState(false);
   const [editingId, setEditingId] = useState(null);
   const [error, setError] = useState('');
+  const [saveNotice, setSaveNotice] = useState('');
   const auth = { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } };
 
   const editPerson = (person) => {
@@ -54,6 +56,7 @@ export default function CustomerPeople({ customer, onSaved }) {
       setForm(emptyPerson());
       setEditingId(null);
       setFormOpen(false);
+      setSaveNotice(editingId ? 'Person saved' : 'Person added');
       await onSaved();
     } catch (err) {
       setError(err.response?.data?.msg || 'Failed to save person');
@@ -77,6 +80,7 @@ export default function CustomerPeople({ customer, onSaved }) {
 
   return (
     <SectionToggle title="People" className="mb-6">
+      <FormStatus message={saveNotice} tone="success" />
       <p className="text-sm text-slate-600 mb-4">
         Individuals associated with this business. A private individual is the person and their home, so this list is only for a company.
       </p>

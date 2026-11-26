@@ -19,6 +19,7 @@ import {
   filterWorkOrders,
   filterWorkOrdersByStatus,
   searchWorkOrders,
+  waitingOnPrincipal,
   workOrderIsReconciled,
   isKnownJobType,
   isKnownStatus,
@@ -137,6 +138,9 @@ describe('completion number and filters', () => {
     expect(workOrderIsReconciled({ paidAmount: 'nope' })).toBe(false);
     expect(workOrderIsReconciled({ paidAmount: 0 })).toBe(true);
     expect(workOrderIsReconciled({ paidAmount: 32 })).toBe(true);
+    expect(waitingOnPrincipal({ laborPay: 260, travelPay: 40, paidAmount: null })).toBe(300);
+    expect(waitingOnPrincipal({ laborPay: 260, travelPay: 40, paidAmount: 400 })).toBeNull();
+    expect(waitingOnPrincipal({ laborPay: 0, travelPay: 0 })).toBeNull();
   });
 
   test('searches a work order by any field, including equipment and labels', () => {

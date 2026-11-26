@@ -2,7 +2,8 @@
  * Quick picks reuse a job line's description, SKU, price, and paid amount.
  * Quantity is chosen on the job, not stored on the pick.
  * A bid line takes the description and uses the price as the estimate.
- * A blank bid line is filled. A line that already names a part gets another line.
+ * A blank bid line is filled. A different part gets another line.
+ * A part already on the bid is counted and is not added again.
  */
 
 import {
@@ -17,6 +18,7 @@ import {
   quickPickAvailability,
   quickPickLabel,
   quickPickStock,
+  quickPickUsage,
 } from '../quickPicks';
 
 describe('quick picks', () => {
@@ -211,5 +213,54 @@ describe('quick picks', () => {
     );
     expect(lines).toHaveLength(2);
     expect(lines[1]).toEqual({ description: 'Switch', sku: 'SW-1', quantity: 1, price: 500, paid: '' });
+  });
+
+  test('counts how many of a quick pick are already on the job', () => {
+    const lines = [
+      { description: 'Switch', sku: 'SW-1', quantity: 2 },
+      { description: 'Extra switch', sku: 'sw-1', quantity: '3' },
+      { description: 'Keypad', sku: 'KP-1', quantity: 1 },
+      { description: 'Trip', sku: '', quantity: 4 },
+    ];
+    expect(quickPickUsage({ description: 'Switch', sku: 'SW-1' }, lines)).toEqual({
+      used: true,
+      quantity: 5,
+      cue: 'On this job, 5',
+    });
+    expect(quickPickUsage({ description: 'Trip', sku: '' }, lines)).toEqual({
+      used: true,
+      quantity: 4,
+      cue: 'On this job, 4',
+    });
+    expect(quickPickUsage({ description: 'Panel', sku: 'PN-1' }, lines)).toEqual({
+      used: false,
+      quantity: 0,
+      cue: '',
+    });
+    expect(quickPickUsage({ description: 'Switch', sku: 'SW-1' }, [
+      { description: 'Switch', sku: 'SW-1', quantity: '' },
+    ]).used).toBe(false);
+  });
+
+  test('counts a quick pick already on a bid and does not add that part again', () => {
+    const lines = [
+      { description: 'Switch', quantity: 2, estimate: 500 },
+      { description: 'Keypad', quantity: 1, estimate: 85 },
+    ];
+    expect(quickPickUsage(
+      { description: 'Switch', sku: 'SW-1' },
+      lines,
+      { place: 'bid' },
+    )).toEqual({
+      used: true,
+      quantity: 2,
+      cue: 'On this bid, 2',
+    });
+    expect(quickPickUsage(
+      { description: '', sku: 'SW-1' },
+      [{ description: 'SW-1', quantity: 4, estimate: '' }],
+      { place: 'bid' },
+    ).cue).toBe('On this bid, 4');
+    expect(applyQuickPickToBid(lines, { description: 'Switch', sku: 'SW-1', price: 500 })).toBe(lines);
   });
 });

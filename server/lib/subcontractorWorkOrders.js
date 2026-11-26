@@ -236,6 +236,13 @@ export function workOrderIsReconciled(order = {}) {
   return Number.isFinite(Number(paid));
 }
 
+/** Labor and travel stay off the books until Brinks pays. Equipment does not wait here. */
+export function waitingOnPrincipal(order = {}) {
+  if (workOrderIsReconciled(order)) return null;
+  const waiting = money((Number(order?.laborPay) || 0) + (Number(order?.travelPay) || 0));
+  return waiting > 0 ? waiting : null;
+}
+
 function labeledChoice(choices, value, normalize) {
   const normalized = normalize(value);
   return choices.find((choice) => choice.value === normalized)?.label || '';

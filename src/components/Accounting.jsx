@@ -1,7 +1,7 @@
 /**
  * Staff accounting overview: AR, AP, tax, Direct vs Indirect costs, and job contribution.
  * Source documents stay on jobs, expenses, labor, and imported checking lines — this page summarizes them.
- * A checking line stays off the P&L until it is categorized or reconciled to a record already entered.
+ * A checking line stays off the P&L until it is categorized or matched to the bank.
  */
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -16,6 +16,7 @@ import { buildPeriodLedgerRows, filterPeriodLedgerRows } from '../utils/periodLe
 import { formatCustomerLabel, formatJobLabel } from '../constants/jobIdentity';
 import { AlignedFormGrid, AlignedFormField } from './common/AlignedFormGrid';
 import SectionToggle from './SectionToggle';
+import FormStatus from './FormStatus';
 
 const money = (value) =>
   `$${(Number(value) || 0).toLocaleString('en-US', {
@@ -72,6 +73,7 @@ export default function Accounting() {
     notes: '',
   });
   const [formError, setFormError] = useState('');
+  const [saveNotice, setSaveNotice] = useState('');
   const [expenses, setExpenses] = useState([]);
   const [laborEntries, setLaborEntries] = useState([]);
   const [workOrders, setWorkOrders] = useState([]);
@@ -328,6 +330,7 @@ export default function Accounting() {
     }
     try {
       await axios.put(`${API_BASE_URL}/api/accounting/checking-lines/${line._id}`, payload, authHeaders());
+      setSaveNotice('Category saved');
       await loadPeriod({ from, to });
     } catch (err) {
       setImportError(err.response?.data?.msg || 'Failed to categorize checking line');
@@ -343,6 +346,7 @@ export default function Accounting() {
         { note: draft.note || '' },
         authHeaders()
       );
+      setSaveNotice('Note saved');
       await loadPeriod({ from, to });
     } catch (err) {
       setImportError(err.response?.data?.msg || 'Failed to save note');
@@ -357,9 +361,10 @@ export default function Accounting() {
         { confirmMatch: true },
         authHeaders()
       );
+      setSaveNotice('Match saved');
       await loadPeriod({ from, to });
     } catch (err) {
-      setImportError(err.response?.data?.msg || 'Failed to reconcile checking line');
+      setImportError(err.response?.data?.msg || 'Failed to match checking line');
     }
   };
 
@@ -382,6 +387,7 @@ export default function Accounting() {
         payload.projectId = projectId;
       }
       await axios.post(`${API_BASE_URL}/api/expenses`, payload, authHeaders());
+      setSaveNotice('Expense saved');
       setExpenseForm({ ...expenseForm, amount: '', payee: '', description: '', job: '' });
       await loadPeriod({ from, to });
     } catch (err) {
@@ -401,6 +407,7 @@ export default function Accounting() {
       };
       if (laborForm.hourlyCost !== '') payload.hourlyCost = Number(laborForm.hourlyCost);
       await axios.post(`${API_BASE_URL}/api/labor-entries`, payload, authHeaders());
+      setSaveNotice('Time saved');
       setLaborForm({ ...laborForm, hours: '', notes: '' });
       await loadPeriod({ from, to });
     } catch (err) {
@@ -434,6 +441,7 @@ export default function Accounting() {
     <div className="p-4 md:p-6 max-w-6xl mx-auto text-slate-900">
       <div className="mb-6">
         <h1 className="text-2xl md:text-3xl font-bold">Accounting</h1>
+        <FormStatus message={saveNotice} tone="success" />
       </div>
 
       <SectionToggle title="Period" className="mb-6">
@@ -514,11 +522,11 @@ export default function Accounting() {
         <p className="text-sm text-slate-600 mb-4">
           Import the checking-account CSV, starting with the full history from when the account opened.
           Later exports skip lines already stored. A line that matches an expense or supplier payment
-          already entered can be reconciled so it is not counted twice. Cost centers file expenses.
+          already entered can be matched to the bank so it is not counted twice. Cost centers file expenses.
           Other income, a customer payment already on a job, a transfer, and an owner draw are separate,
           because a cost center cannot describe those. A purchase filed as Inventory stays on the shelf.
           When you file the deposit as Sales and check that purchase, the income is recorded and the
-          purchase cost becomes cost of goods sold. A line stays off the P&amp;L until you categorize it or reconcile it.
+          purchase cost becomes cost of goods sold. A line stays off the P&amp;L until you categorize it or match it to the bank.
         </p>
         <AlignedFormField label="Checking CSV" htmlFor="checking-csv" className="max-w-md">
           <input
@@ -534,7 +542,7 @@ export default function Accounting() {
         <p className="text-sm text-slate-600 mt-4">
           {checkingLines.length === 0
             ? 'No checking lines yet.'
-            : `${checkingReview.length} still need a category. ${checkingLines.length - checkingReview.length} categorized or reconciled.`}
+            : `${checkingReview.length} still need a category. ${checkingLines.length - checkingReview.length} categorized or matched to the bank.`}
         </p>
         <div className="space-y-3 mt-4">
           {[...checkingReview, ...checkingLines.filter((line) => (

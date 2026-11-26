@@ -28,6 +28,7 @@ import {
 } from '../utils/adiIntegration';
 import BarcodeScanner from './BarcodeScanner';
 import AdiPartPriceCheck from './AdiPartPriceCheck';
+import FormStatus from './FormStatus';
 
 export default function Inventory() {
   const [searchParams] = useSearchParams();
@@ -45,6 +46,7 @@ export default function Inventory() {
   const [activityItem, setActivityItem] = useState(null);
   const [activity, setActivity] = useState(null);
   const [jobItem, setJobItem] = useState(null);
+  const [saveNotice, setSaveNotice] = useState('');
 
   const categories = INVENTORY_CATEGORIES;
 
@@ -231,6 +233,7 @@ export default function Inventory() {
 
   return (
     <div className="p-4 md:p-6 text-black max-w-6xl mx-auto">
+      <FormStatus message={saveNotice} tone="success" />
       {/* Header */}
       <div className="mb-6">
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 mb-4">
@@ -633,9 +636,10 @@ export default function Inventory() {
             setShowModal(false);
             setSelectedItem(null);
           }}
-          onSave={() => {
+          onSave={(message) => {
             setShowModal(false);
             setSelectedItem(null);
+            if (message) setSaveNotice(message);
             fetchInventory();
           }}
         />
@@ -646,8 +650,9 @@ export default function Inventory() {
           item={jobItem}
           customers={customers}
           onClose={() => setJobItem(null)}
-          onSave={async () => {
+          onSave={async (message) => {
             setJobItem(null);
+            if (message) setSaveNotice(message);
             await fetchInventory();
           }}
         />
@@ -662,9 +667,10 @@ export default function Inventory() {
             setShowAdjustModal(false);
             setSelectedItem(null);
           }}
-          onSave={() => {
+          onSave={(message) => {
             setShowAdjustModal(false);
             setSelectedItem(null);
+            if (message) setSaveNotice(message);
             fetchInventory();
           }}
         />
@@ -771,7 +777,7 @@ function ItemModal({ item, items = [], suppliers, categories, onClose, onSave })
         { keeperId: item._id, removeId: other._id },
         { headers: { Authorization: `Bearer ${token}` } }
       );
-      onSave();
+      onSave('Items merged');
     } catch (err) {
       console.error('Error merging inventory items:', err);
       alert('Failed to merge items: ' + (err.response?.data?.msg || err.message));
@@ -796,14 +802,13 @@ function ItemModal({ item, items = [], suppliers, categories, onClose, onSave })
         await axios.post(`${API_BASE_URL}/api/inventory`, payload, {
           headers: { Authorization: `Bearer ${token}` }
         });
-        alert('✅ Inventory item created!');
+        onSave('Inventory item saved');
       } else {
         await axios.put(`${API_BASE_URL}/api/inventory/${item._id}`, payload, {
           headers: { Authorization: `Bearer ${token}` }
         });
-        alert('✅ Inventory item updated!');
+        onSave('Inventory item saved');
       }
-      onSave();
     } catch (err) {
       console.error('Error saving inventory item:', err);
       alert('❌ Failed to save item');
@@ -1300,7 +1305,7 @@ function AddToJobModal({ item, customers = [], onClose, onSave }) {
       }, {
         headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
       });
-      await onSave();
+      await onSave('Part added to the job');
     } catch (err) {
       setError(err.response?.data?.msg || 'Failed to add this part to the job');
       setSaving(false);
@@ -1488,8 +1493,7 @@ function StockAdjustModal({ item, customers = [], onClose, onSave }) {
           : adjustmentType === 'untracked'
             ? 'charged to the job'
             : 'counted';
-      alert(`✅ Stock ${actionLabel} successfully!`);
-      onSave();
+      onSave(`Stock ${actionLabel}`);
     } catch (err) {
       console.error('Error adjusting stock:', err);
       alert(`❌ ${err.response?.data?.msg || 'Failed to adjust stock'}`);

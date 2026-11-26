@@ -11,6 +11,7 @@ import API_BASE_URL from '../config/api';
 import { clearSectionToggles } from '../constants/sectionToggles';
 import BrandMark from './BrandMark';
 import SectionToggle from './SectionToggle';
+import FormStatus from './FormStatus';
 
 export default function CustomerMyInfo() {
   const navigate = useNavigate();
@@ -26,6 +27,7 @@ export default function CustomerMyInfo() {
   const [newBidProjectName, setNewBidProjectName] = useState('');
   const [newBidProjectDescription, setNewBidProjectDescription] = useState('');
   const [submittingBid, setSubmittingBid] = useState(false);
+  const [saveNotice, setSaveNotice] = useState('');
 
   useEffect(() => {
     const token = localStorage.getItem('token');
@@ -67,6 +69,7 @@ export default function CustomerMyInfo() {
       );
       setProfile(res.data.profile || { phone: '', address: '' });
       setEditProfile(res.data.profile || { phone: '', address: '' });
+      setSaveNotice('Profile saved');
       setEditing(false);
     } catch (err) {
       alert(err.response?.data?.msg || 'Failed to save.');
@@ -100,7 +103,7 @@ export default function CustomerMyInfo() {
         },
         { headers: { Authorization: `Bearer ${token}` } }
       );
-      alert(res.data.msg || 'Request submitted.');
+      setSaveNotice(res.data.msg || 'Request submitted');
       setNewBidProjectName('');
       setNewBidProjectDescription('');
       axios
@@ -143,6 +146,7 @@ export default function CustomerMyInfo() {
         <p className="text-gray-600 text-sm mb-4">
           Your account details below. You can only edit your preferred contact phone and address (these do not change what admins see in Customer Management).
         </p>
+        <FormStatus message={saveNotice} tone="success" />
 
         <SectionToggle title="Account (read-only)" className="mb-6">
           <dl className="space-y-2 text-sm">

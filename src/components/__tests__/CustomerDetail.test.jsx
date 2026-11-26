@@ -9,7 +9,10 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import axios from 'axios';
 import { jsPDF } from 'jspdf';
 import { clearSectionToggles } from '../../constants/sectionToggles';
+import { clearJobDrafts, loadJobDraft } from '../../utils/jobDraft';
 import CustomerDetail from '../CustomerDetail';
+import CustomerJobPage from '../CustomerJobPage';
+import JobDraftReturn from '../JobDraftReturn';
 
 jest.mock('axios');
 jest.mock('jspdf', () => ({
@@ -67,7 +70,9 @@ async function renderPage() {
   const view = render(
     <MemoryRouter initialEntries={['/customers/c1']}>
       <Routes>
+        <Route path="/customers/:customerId/jobs/:jobId" element={<CustomerJobPage />} />
         <Route path="/customers/:customerId" element={<CustomerDetail />} />
+        <Route path="/inventory" element={<JobDraftReturn />} />
       </Routes>
     </MemoryRouter>
   );
@@ -95,6 +100,7 @@ describe('CustomerDetail', () => {
 
   beforeEach(() => {
     clearSectionToggles();
+    clearJobDrafts();
     localStorage.setItem('token', 'test-token');
     jest.clearAllMocks();
     global.alert = jest.fn();
@@ -215,6 +221,63 @@ describe('CustomerDetail', () => {
           address: '123 Main St',
           accountNumber: 'A-1001',
         }),
+        expect.any(Object)
+      );
+    });
+  });
+
+  test('explains a deposit that is not paid in full', async () => {
+    await renderPage();
+    const ticket = await screen.findByTestId('job-ticket-j1');
+    expect(within(ticket).getByText('Deposit received. This job is not paid in full.')).toBeInTheDocument();
+  });
+
+  test('explains that a scheduled job books part prices until it is completed', async () => {
+    axios.get.mockResolvedValue({
+      data: {
+        ...customer,
+        serviceJobs: [{
+          ...customer.serviceJobs[0],
+          status: 'scheduled',
+          paidAmount: null,
+          variance: null,
+          amountDue: 180,
+          chargeLines: [{ description: 'Camera', sku: 'CAM-1', quantity: 1, price: 180, paid: 95 }],
+        }],
+      },
+    });
+    await renderPage();
+    expect(screen.getByText('Accounting counts part prices only until this job is completed.')).toBeInTheDocument();
+    expect(screen.getByText('$95.00')).toBeInTheDocument();
+  });
+
+  test('shows plan totals for tickets on one plan', async () => {
+    axios.get.mockResolvedValue({
+      data: {
+        ...customer,
+        serviceJobs: [{ ...customer.serviceJobs[0], planId: 'plan1' }],
+      },
+    });
+    await renderPage();
+    const plans = screen.getByRole('region', { name: 'Plan totals' });
+    expect(within(plans).getByText(/Building security/)).toBeInTheDocument();
+    expect(within(plans).getByText(/1 job/)).toBeInTheDocument();
+    expect(within(plans).getByText(/Due \$160\.00/)).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Projects' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add project' })).not.toBeInTheDocument();
+  });
+
+  test('saves a tax-exempt customer', async () => {
+    axios.put.mockResolvedValue({ data: { ...customer, taxExempt: true } });
+    await renderPage();
+    expect(screen.getByText('Tax exempt').parentElement).toHaveTextContent('No');
+    await userEvent.click(screen.getByRole('button', { name: 'Edit contact' }));
+    await userEvent.click(screen.getByLabelText('Tax exempt'));
+    await userEvent.click(screen.getByRole('button', { name: 'Save contact' }));
+    await waitFor(() => {
+      expect(axios.put).toHaveBeenCalledWith(
+        expect.stringContaining('/api/customers/c1'),
+        expect.objectContaining({ taxExempt: true }),
         expect.any(Object)
       );
     });
@@ -432,7 +495,6 @@ describe('CustomerDetail', () => {
         expect.any(Object)
       );
     });
-    await userEvent.click(screen.getByRole('button', { name: 'New job' }));
   });
 
   test('adds a saved part onto a job line from the quick pick list', async () => {
@@ -464,7 +526,17 @@ describe('CustomerDetail', () => {
     expect(screen.getByLabelText('Line quantity')).toHaveValue(1);
     expect(screen.getByLabelText('Price')).toHaveValue(500);
     expect(screen.getByLabelText('Line paid')).toHaveValue(180);
-    await userEvent.click(screen.getByRole('button', { name: 'New job' }));
+
+    expect(screen.getByText('On this job, 1')).toBeInTheDocument();
+    const added = screen.getByRole('button', { name: 'Add Switch to the line' });
+    expect(added).toBeDisabled();
+    expect(added.closest('li').className).toMatch(/bg-slate-100/);
+    expect(screen.getByRole('option', { name: /On this job, 1/ })).toBeDisabled();
+
+    await userEvent.clear(screen.getByLabelText('Line quantity'));
+    await userEvent.type(screen.getByLabelText('Line quantity'), '3');
+    expect(screen.getByText('On this job, 3')).toBeInTheDocument();
+    expect(screen.getAllByLabelText('Line description')).toHaveLength(1);
   });
 
   test('fills price with line paid plus 30 percent and updates it when paid changes', async () => {
@@ -490,7 +562,6 @@ describe('CustomerDetail', () => {
     await userEvent.type(screen.getByLabelText('Line paid'), '200');
     expect(screen.getByLabelText('Price')).toHaveValue(260);
 
-    await userEvent.click(screen.getByRole('button', { name: 'New job' }));
   });
 
   test('saves a job line onto the quick pick list', async () => {
@@ -535,7 +606,6 @@ describe('CustomerDetail', () => {
     expect(await screen.findByRole('option', { name: /Relay · RL-1/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Remove quick pick' })).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent('Saved to Quick Pick');
-    await userEvent.click(screen.getByRole('button', { name: 'New job' }));
   });
 
   test('shows whether a quick pick is missing, out of stock, or on the shelf', async () => {
@@ -588,7 +658,6 @@ describe('CustomerDetail', () => {
     expect(screen.getByLabelText('Line description')).toHaveValue('Contact');
     expect(screen.getByLabelText('Line quantity')).toHaveValue(1);
 
-    await userEvent.click(screen.getByRole('button', { name: 'New job' }));
   });
 
   test('adds a quick pick that is not in inventory yet', async () => {
@@ -619,7 +688,6 @@ describe('CustomerDetail', () => {
         expect.any(Object)
       );
     });
-    await userEvent.click(screen.getByRole('button', { name: 'New job' }));
   });
 
   test('saves a line kept in inventory for the selected supplier', async () => {
@@ -664,7 +732,6 @@ describe('CustomerDetail', () => {
         expect.any(Object)
       );
     });
-    await userEvent.click(screen.getByRole('button', { name: 'New job' }));
   });
 
   test('stacks the job editor in sections with the same fields as the bid form', async () => {
@@ -681,7 +748,6 @@ describe('CustomerDetail', () => {
     expect(screen.getByLabelText('Line description').closest('.rounded-2xl')).toHaveClass('border-emerald-200', 'shadow-md');
     expect(form.querySelector('.grid-cols-12')).not.toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole('button', { name: 'New job' }));
   });
 
   test('adds a job ticket with a charge line and does not post it as a bid', async () => {
@@ -886,6 +952,10 @@ describe('CustomerDetail', () => {
     axios.post.mockResolvedValue({ data: { _id: 'b2' } });
     await renderPage();
 
+    const bidsHeading = screen.getByRole('button', { name: 'Bids' });
+    const bidsSection = bidsHeading.closest('section');
+    expect(within(bidsSection).getByRole('button', { name: 'Add bid' })).toBeInTheDocument();
+    expect(within(bidsHeading.parentElement.parentElement).queryByRole('button', { name: 'Add bid' })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Add bid' }));
     const bid = screen.getByRole('form', { name: 'Bid' });
     expect(await within(bid).findByRole('option', { name: /Switch · SW-1/ })).toBeInTheDocument();
@@ -896,6 +966,17 @@ describe('CustomerDetail', () => {
     expect(within(bid).getByLabelText('Estimate')).toHaveValue(500);
     expect(within(bid).getByLabelText('Estimate')).not.toHaveValue(180);
 
+    expect(within(bid).getByText('On this bid, 1')).toBeInTheDocument();
+    const added = within(bid).getByRole('button', { name: 'Add Switch to the bid line' });
+    expect(added).toBeDisabled();
+    expect(added.closest('li').className).toMatch(/bg-slate-100/);
+    expect(within(bid).getByRole('option', { name: /On this bid, 1/ })).toBeDisabled();
+
+    await userEvent.clear(within(bid).getByLabelText('Bid quantity'));
+    await userEvent.type(within(bid).getByLabelText('Bid quantity'), '3');
+    expect(within(bid).getByText('On this bid, 3')).toBeInTheDocument();
+    expect(within(bid).getAllByLabelText('Bid line description')).toHaveLength(1);
+
     await userEvent.type(screen.getByLabelText('Bid name'), 'Cameras');
     await userEvent.click(screen.getByRole('button', { name: 'Save bid' }));
 
@@ -904,7 +985,7 @@ describe('CustomerDetail', () => {
         expect.stringContaining('/api/customers/c1/bids'),
         expect.objectContaining({
           name: 'Cameras',
-          lines: [expect.objectContaining({ description: 'Switch', quantity: 1, estimate: 500 })],
+          lines: [expect.objectContaining({ description: 'Switch', quantity: '3', estimate: 500 })],
         }),
         expect.any(Object)
       );
@@ -1169,6 +1250,79 @@ describe('CustomerDetail', () => {
         expect.any(Object)
       );
     });
+  });
+
+  test('opens one job on its own page and keeps an unsaved line in this tab', async () => {
+    const view = await renderPage();
+    expect(screen.queryByRole('form', { name: 'Job ticket' })).not.toBeInTheDocument();
+
+    await userEvent.click(within(screen.getByTestId('job-ticket-j1')).getByRole('button', { name: 'Edit' }));
+    expect(screen.queryByTestId('job-ticket-j1')).not.toBeInTheDocument();
+    const bar = screen.getByRole('banner', { name: 'Job' });
+    expect(bar).toHaveTextContent('J-2001');
+    expect(bar).toHaveTextContent('Replace keypad');
+    expect(bar.className).toMatch(/sticky/);
+    expect(within(bar).queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+    expect(within(bar).queryByRole('link', { name: 'Back to John Doe' })).not.toBeInTheDocument();
+    const editor = screen.getByRole('form', { name: 'Job ticket' });
+    expect(within(editor).getByRole('link', { name: 'Back to John Doe' })).toHaveAttribute('href', '/customers/c1');
+    expect(within(editor).getByRole('button', { name: 'Discard' })).toBeInTheDocument();
+    expect(within(editor).getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+
+    await userEvent.click(within(editor).getByRole('button', { name: 'Edit line' }));
+    const quantity = within(editor).getByLabelText('Line quantity');
+    await userEvent.clear(quantity);
+    await userEvent.type(quantity, '4');
+
+    view.unmount();
+    render(
+      <MemoryRouter initialEntries={['/inventory']}>
+        <Routes>
+          <Route path="/inventory" element={<JobDraftReturn />} />
+        </Routes>
+      </MemoryRouter>
+    );
+    expect(screen.getByRole('link', { name: 'Return to J-2001 · Replace keypad' }))
+      .toHaveAttribute('href', '/customers/c1/jobs/j1');
+
+    render(
+      <MemoryRouter initialEntries={['/customers/c1/jobs/j1']}>
+        <Routes>
+          <Route path="/customers/:customerId/jobs/:jobId" element={<CustomerJobPage />} />
+        </Routes>
+      </MemoryRouter>
+    );
+    expect(await screen.findByLabelText('Line quantity')).toHaveValue(4);
+  });
+
+  test('asks before opening another job while this one has unsaved lines', async () => {
+    await renderPage();
+    await userEvent.click(screen.getByRole('button', { name: 'New job' }));
+    await userEvent.type(screen.getByLabelText('Job name'), 'Cameras');
+    await userEvent.click(screen.getByRole('link', { name: 'Back to John Doe' }));
+
+    const ticket = await screen.findByTestId('job-ticket-j1');
+    await userEvent.click(within(ticket).getByRole('button', { name: 'Edit' }));
+    expect(global.confirm).toHaveBeenCalledWith('Cameras has unsaved changes. Open this job anyway?');
+  });
+
+  test('stays on the job after save and drops the unsaved copy', async () => {
+    axios.put.mockResolvedValue({ data: { _id: 'j1' } });
+    await renderPage();
+    await userEvent.click(within(screen.getByTestId('job-ticket-j1')).getByRole('button', { name: 'Edit' }));
+    await userEvent.click(within(screen.getByRole('form', { name: 'Job ticket' })).getByRole('button', { name: 'Edit line' }));
+    await userEvent.clear(screen.getByLabelText('Line quantity'));
+    await userEvent.type(screen.getByLabelText('Line quantity'), '2');
+    await userEvent.click(screen.getByRole('button', { name: 'Save job' }));
+
+    await waitFor(() => {
+      expect(axios.put).toHaveBeenCalled();
+    });
+    expect(screen.getByRole('banner', { name: 'Job' })).toBeInTheDocument();
+    expect(loadJobDraft('c1', 'j1')).toBeNull();
+    const savedForm = screen.getByRole('form', { name: 'Job ticket' });
+    expect(within(savedForm).getByRole('status')).toHaveTextContent('Job saved');
+    expect(within(screen.getByRole('banner', { name: 'Job' })).queryByRole('status')).not.toBeInTheDocument();
   });
 
   test('shows a not-found message when the customer does not exist', async () => {

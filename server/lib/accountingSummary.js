@@ -88,6 +88,10 @@ export function serviceJobForAccounting(job = {}, customer = {}) {
   const hasPaid = !(job.paidAmount === '' || job.paidAmount == null);
   const status = String(job.status || '').trim().toLowerCase();
   const recognized = status === 'completed' || status === 'invoiced' || status === 'paid' || hasPaid;
+  // Tax is already inside amount due. Carry the dollars for tax collected,
+  // and leave taxRate at 0 so the summary does not add the rate again.
+  // A scheduled ticket is not an invoice yet, so it has not collected tax.
+  const salesTax = recognized ? roundMoney(job.tax) : 0;
   if ((!recognized || due <= 0) && partsPaid <= 0 && partsRevenue <= 0) return null;
   const billedDue = recognized && due > 0 ? due : partsRevenue;
   const paid = hasPaid ? roundMoney(job.paidAmount) : (status === 'paid' ? billedDue : 0);
@@ -114,6 +118,7 @@ export function serviceJobForAccounting(job = {}, customer = {}) {
     laborHours: laborPay > 0 ? hours : 0,
     paidToDate: paid,
     taxRate: 0,
+    salesTax,
     partsIncludedInBill: true,
     materials: inventoryLines.map((line) => {
       const hasPrice = !(line?.price === '' || line?.price == null);
@@ -137,6 +142,15 @@ export function isOpenReceivable(project) {
 
 export function roundMoney(value) {
   return Math.round((Number(value) || 0) * 100) / 100;
+}
+
+/** Service tickets store the tax amount. Older project rows store a rate. */
+function recordedTax(project, billed) {
+  if (project && Object.prototype.hasOwnProperty.call(project, 'salesTax') && project.salesTax != null && project.salesTax !== '') {
+    return roundMoney(project.salesTax);
+  }
+  const taxRate = Number(project?.taxRate) || 0;
+  return roundMoney((Number(billed) || 0) * (taxRate / 100));
 }
 
 function sameId(a, b) {
@@ -217,8 +231,7 @@ export function buildAccountingSummary({
     const laborCost = jobLabor.reduce((sum, entry) => sum + laborAmount(entry), 0) + onTicket;
     const directExpenseCost = jobExpenses.reduce((sum, expense) => sum + expenseAmount(expense), 0);
     const jobCost = materials + laborCost + directExpenseCost;
-    const taxRate = Number(project.taxRate) || 0;
-    const tax = roundMoney(billed * (taxRate / 100));
+    const tax = recordedTax(project, billed);
     return {
       customerId: project.customerId ? String(project.customerId) : '',
       projectId: projectIdOf(project) ? String(projectIdOf(project)) : '',
@@ -252,11 +265,10 @@ export function buildAccountingSummary({
   const allJobsForAr = projects.map((project) => {
     const billed = jobBilledAmount(project);
     const paid = Number(project.paidToDate) || 0;
-    const taxRate = Number(project.taxRate) || 0;
     return {
       billed: roundMoney(billed),
       paid: roundMoney(paid),
-      tax: roundMoney(billed * (taxRate / 100)),
+      tax: recordedTax(project, roundMoney(billed)),
       open: isOpenReceivable(project),
     };
   });
@@ -314,10 +326,16 @@ export function buildAccountingSummary({
 
   let otherIncome = 0;
   let subcontractorIncome = 0;
+  const depositByOrder = new Map();
   rangedChecking.forEach((line) => {
     const effect = checkingBooksEffect(line);
     otherIncome += effect.income;
-    subcontractorIncome += effect.subcontractorIncome || 0;
+    const deposit = effect.subcontractorIncome || 0;
+    subcontractorIncome += deposit;
+    if (deposit && effect.subcontractorWorkOrderId) {
+      const id = effect.subcontractorWorkOrderId;
+      depositByOrder.set(id, (depositByOrder.get(id) || 0) + deposit);
+    }
     if (!effect.expense) return;
     if (effect.projectId) direct.expenses += effect.expense;
     else addIndirectBucket(effect.costCenterCode, 'expenses', effect.expense);
@@ -354,8 +372,17 @@ export function buildAccountingSummary({
     byCostCenter,
   };
 
+  // Equipment on a work order is already in job revenue. The Brinks check
+  // includes that equipment, so only the rest of the check is added here.
+  let equipmentInsideDeposits = 0;
+  depositByOrder.forEach((deposit, id) => {
+    const billed = jobs
+      .filter((job) => job.projectId === id)
+      .reduce((sum, job) => sum + job.billed, 0);
+    equipmentInsideDeposits += Math.min(roundMoney(deposit), roundMoney(billed));
+  });
   const otherIncomeTotal = roundMoney(otherIncome);
-  const subcontractorIncomeTotal = roundMoney(subcontractorIncome);
+  const subcontractorIncomeTotal = roundMoney(subcontractorIncome - equipmentInsideDeposits);
   const inventory = checkingInventoryPosition(checkingLines, { from, to });
   const revenue = roundMoney(
     jobs.reduce((sum, job) => sum + job.billed, 0) + otherIncomeTotal + subcontractorIncomeTotal + inventory.sales

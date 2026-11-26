@@ -14,6 +14,7 @@
     "reset-admin": "node reset-admin.js",
     "seed-test-data": "node seed-test-data.js",
     "test": "jest",
+    "test:workflow": "jest --config jest.workflow.config.cjs --runInBand",
     "test:watch": "jest --watch",
     "test:coverage": "jest --coverage",
     "check-secrets": "node scripts/check-no-env-committed.js",

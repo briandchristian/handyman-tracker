@@ -3,11 +3,13 @@
  * Description, SKU, price (what you charge), and paid (what it cost) are kept.
  * Quantity stays on the job. Adding a pick starts that line at quantity 1
  * unless the blank starter line already has a quantity.
+ * A pick already on the job shows that quantity and is not added again.
  * A reimbursable equipment line uses the same pick: paid is the cost,
  * and the price is what is sold to the principal.
  * A bid line uses the description and the price as the estimate.
- * Paid stays off the quote. A blank bid line is filled, and a line that
- * already names a part gets another line after it.
+ * Paid stays off the quote. A blank bid line is filled, and a different
+ * part gets another line. A part already on the bid shows that quantity
+ * and is not added again. Quantity stays editable on the bid line.
  * The visible list keeps a dragged order. Lines with no saved position
  * stay in name order. The dropdown is always name order.
  */
@@ -116,6 +118,42 @@ export function quickPickStock(pick, items = []) {
   return { status: 'in', onHand, item };
 }
 
+function samePart(pick, line) {
+  const sku = String(pick?.sku || '').trim().toLowerCase();
+  const lineSku = String(line?.sku || '').trim().toLowerCase();
+  if (sku || lineSku) return Boolean(sku) && sku === lineSku;
+  const description = String(pick?.description || '').trim().toLowerCase();
+  const lineDescription = String(line?.description || '').trim().toLowerCase();
+  return Boolean(description) && description === lineDescription;
+}
+
+function sameBidPart(pick, line) {
+  const description = String(pick?.description || '').trim().toLowerCase();
+  const sku = String(pick?.sku || '').trim().toLowerCase();
+  const lineDescription = String(line?.description || '').trim().toLowerCase();
+  if (!lineDescription) return false;
+  if (description) return lineDescription === description;
+  return Boolean(sku) && lineDescription === sku;
+}
+
+/** How many of this pick are already lines. place "bid" matches the quote description. */
+export function quickPickUsage(pick, lines = [], options = {}) {
+  const onBid = options?.place === 'bid';
+  const matches = onBid ? sameBidPart : samePart;
+  const quantity = (Array.isArray(lines) ? lines : []).reduce((sum, line) => {
+    if (!matches(pick, line)) return sum;
+    const amount = Number(line?.quantity);
+    return sum + (Number.isFinite(amount) && amount > 0 ? amount : 0);
+  }, 0);
+  const counted = Math.round(quantity * 100) / 100;
+  const where = onBid ? 'On this bid' : 'On this job';
+  return {
+    used: counted > 0,
+    quantity: counted,
+    cue: counted > 0 ? `${where}, ${counted}` : '',
+  };
+}
+
 /** Cue after lines already on this job have claimed some of the on-hand quantity. */
 export function quickPickAvailability(pick, items = [], reserved = 0) {
   const stock = quickPickStock(pick, items);
@@ -172,10 +210,11 @@ function blankBidLine(line) {
     && (line?.estimate === '' || line?.estimate == null);
 }
 
-/** Fill the empty bid line, or add another line when the quote already has a part. */
+/** Fill the empty bid line, or add a different part. A part already on the bid stays put. */
 export function applyQuickPickToBid(lines, pick) {
   const next = bidLineFromQuickPick(pick);
   const current = Array.isArray(lines) && lines.length ? lines : [];
+  if (quickPickUsage(pick, current, { place: 'bid' }).used) return current;
   if (current.length === 1 && blankBidLine(current[0])) {
     const quantity = current[0].quantity;
     return [{

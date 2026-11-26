@@ -6,6 +6,8 @@ import RequestBid from './components/RequestBid';
 import Dashboard from './components/Dashboard';
 import Customers from './components/Customers';
 import CustomerDetail from './components/CustomerDetail';
+import CustomerJobPage from './components/CustomerJobPage';
+import JobDraftReturn from './components/JobDraftReturn';
 import ProjectDetails from './components/ProjectDetails';
 import UserManagement from './components/UserManagement';
 import BidAlertSettings from './components/BidAlertSettings';
@@ -51,6 +53,7 @@ function App() {
         <>
           <StaffNav />
           <MobileNav />
+          <JobDraftReturn />
         </>
       )}
       <Routes>
@@ -94,6 +97,20 @@ function App() {
             token ? (
               !isCustomer ? (
                 <Customers />
+              ) : (
+                <Navigate to="/customer" />
+              )
+            ) : (
+              <Navigate to="/login" />
+            )
+          }
+        />
+        <Route
+          path="/customers/:customerId/jobs/:jobId"
+          element={
+            token ? (
+              !isCustomer ? (
+                <CustomerJobPage />
               ) : (
                 <Navigate to="/customer" />
               )

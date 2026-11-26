@@ -1,7 +1,7 @@
 /**
  * One Brinks work order.
  * The page shows that order. Edit opens the work-order fields, reimbursable
- * equipment, and Brinks reconciliation on this order only.
+ * equipment, and Brinks paid versus due on this order only.
  * Quick picks saved from a job fill an equipment line: paid is the cost,
  * and the price is sold to the principal. The line stays reimbursable.
  * On a phone each quick pick name fills the card and wraps on word boundaries.
@@ -9,7 +9,7 @@
  * A reconciled order is shown in green.
  */
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import axios from 'axios';
 import API_BASE_URL from '../config/api';
 import {
@@ -21,10 +21,12 @@ import {
   computeWorkOrderTotals,
   reconcileVariance,
   validateWorkOrder,
+  waitingOnPrincipal,
   workOrderIsReconciled,
 } from '../constants/subcontractorWorkOrders';
 import { AlignedFormGrid, AlignedFormField } from './common/AlignedFormGrid';
 import SectionToggle from './SectionToggle';
+import FormStatus from './FormStatus';
 import { applyQuickPickToEquipment, compareQuickPicks, moveQuickPick, normalizeQuickPick, orderQuickPicks, quickPickLabel } from '../utils/quickPicks';
 import QuickPickList, { QuickPickName } from './QuickPickList';
 
@@ -123,6 +125,7 @@ function formFromOrder(order) {
 
 export default function SubcontractorWorkOrderPage() {
   const { workOrderId } = useParams();
+  const location = useLocation();
   const creating = !workOrderId;
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -132,6 +135,7 @@ export default function SubcontractorWorkOrderPage() {
   const [loading, setLoading] = useState(!creating);
   const [error, setError] = useState('');
   const [formError, setFormError] = useState('');
+  const [saveNotice, setSaveNotice] = useState(location.state?.saveNotice || '');
   const [draft, setDraft] = useState(() => (creating ? emptyForm() : null));
   const [quickPicks, setQuickPicks] = useState([]);
   const [quickPickNotice, setQuickPickNotice] = useState(null);
@@ -295,7 +299,9 @@ export default function SubcontractorWorkOrderPage() {
           authHeaders()
         );
         const id = res.data?._id;
-        navigate(id ? `/subcontractor/${id}` : '/subcontractor');
+        navigate(id ? `/subcontractor/${id}` : '/subcontractor', {
+          state: { saveNotice: 'Work order saved' },
+        });
         return;
       }
       await axios.put(
@@ -303,6 +309,7 @@ export default function SubcontractorWorkOrderPage() {
         checked.value,
         authHeaders()
       );
+      setSaveNotice('Work order saved');
       await loadOrders();
       setDraft(null);
       setSearchParams({});
@@ -346,6 +353,7 @@ export default function SubcontractorWorkOrderPage() {
   return (
     <div className="p-4 md:p-6 max-w-6xl mx-auto text-slate-900">
       <Link to="/subcontractor" className="text-sm underline">Back to work orders</Link>
+      <FormStatus message={saveNotice} tone="success" />
       <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3 mt-4 mb-6">
         <div>
           <h1 className={`text-2xl md:text-3xl font-bold ${reconciled ? 'text-green-700' : ''}`}>
@@ -386,7 +394,12 @@ export default function SubcontractorWorkOrderPage() {
               <p>Variance {signedMoney(order.variance)}</p>
             </>
           ) : (
-            <p className="text-slate-500">Not reconciled</p>
+            <div>
+              <p className="text-slate-500">Brinks has not paid</p>
+              {waitingOnPrincipal(order) != null ? (
+                <p>Waiting on Brinks {money(waitingOnPrincipal(order))}</p>
+              ) : null}
+            </div>
           )}
           {order.notes ? <p className="mt-3">{order.notes}</p> : null}
         </div>
@@ -524,14 +537,10 @@ export default function SubcontractorWorkOrderPage() {
                     Reimbursable
                   </label>
                   {quickPickNotice?.index === index ? (
-                    <p
-                      role="status"
-                      className={quickPickNotice.ok
-                        ? 'rounded-full bg-emerald-100 px-3 py-1 text-sm font-semibold text-emerald-800'
-                        : 'text-sm font-semibold text-red-700'}
-                    >
-                      {quickPickNotice.text}
-                    </p>
+                    <FormStatus
+                      message={quickPickNotice.text}
+                      tone={quickPickNotice.ok ? 'success' : 'error'}
+                    />
                   ) : null}
                   <button type="button" className="btn-row btn-row-secondary" onClick={() => saveLineToQuickPick(line, index)}>
                     Save to Quick Pick
@@ -571,11 +580,16 @@ export default function SubcontractorWorkOrderPage() {
             </div>
           </div>
 
-          <SectionToggle nested title="Brinks reconciliation">
+          <SectionToggle nested title="Brinks paid versus due">
             <p className="text-sm text-slate-600 mb-3">
               Amount due is what the work adds up to. Paid by Brinks is what they actually remitted.
-              Variance is paid minus due (negative is a short).
+              Variance is paid minus due (negative is a short). Labor and travel stay waiting until that payment is entered.
             </p>
+            {waitingOnPrincipal({ ...liveTotals, paidAmount: form.paidAmount }) != null ? (
+              <p className="text-sm mb-3">
+                Waiting on Brinks {money(waitingOnPrincipal({ ...liveTotals, paidAmount: form.paidAmount }))} for labor and travel.
+              </p>
+            ) : null}
             <AlignedFormGrid className="mb-4">
               <AlignedFormField label="Paid by Brinks" htmlFor="wo-paid" className="col-span-12 md:col-span-4">
                 <input id="wo-paid" type="number" min="0" step="0.01" value={form.paidAmount} onChange={(event) => updateField('paidAmount', event.target.value)} className={fieldClass} />
@@ -589,7 +603,7 @@ export default function SubcontractorWorkOrderPage() {
                   {liveVariance == null ? '—' : signedMoney(liveVariance)}
                 </p>
               </div>
-              <AlignedFormField label="Reconciliation notes" htmlFor="wo-reconcile-notes" className="col-span-12">
+              <AlignedFormField label="Payment notes" htmlFor="wo-reconcile-notes" className="col-span-12">
                 <textarea
                   id="wo-reconcile-notes"
                   value={form.reconciliationNotes}

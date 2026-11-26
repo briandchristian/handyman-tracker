@@ -9,6 +9,9 @@
  * Generate bid prints the shared bid document from these lines and the quoted amount.
  * Quick pick stores a line's description, SKU, price, and paid amount for the next job.
  * On a job, that list stays closed until Quick picks is opened.
+ * A pick already on the job is grayed out, shows how many are on the ticket, and cannot be added again.
+ * A pick already on the bid is grayed out the same way and shows how many are on the quote.
+ * That bid line's quantity stays editable.
  * A line that already has a description, SKU, quantity, price, or paid amount shows that data until Edit line opens the fields.
  * A blank line starts open so a new job can be typed.
  * The list keeps a dragged order. The dropdown stays in name order.
@@ -21,14 +24,20 @@
  * A bid line can take a quick pick. The price becomes the estimate, and paid stays off the quote.
  * Each bid line can be removed. Removing the last one leaves a blank line.
  * Quoted amount is the sum of each line, quantity times its estimate.
- * The money panel shows lines, labor, travel, tax, amount due, paid, and balance.
+ * The money panel shows lines, labor, travel, tax, amount due, quoted, cost so far, received, and balance.
+ * A partial receipt is a deposit. The job stays open until the balance is received.
+ * While the job is scheduled, accounting counts part prices only. A payment counts the full bill.
  * Tax is a percent on taxable lines. Hours and travel are not taxed.
- * The same panel is at the top of Edit job and scrolls with the form.
+ * The same panel is at the top of the job page and scrolls with the form.
+ * A sticky bar names the job. Save, Back, Cancel, and Discard sit at the bottom of the form on a phone and a PC.
+ * The customer page stays the list. New job and Edit open that one ticket.
+ * Unsaved lines stay in this browser tab until Save, Discard, or sign-out.
+ * Opening another job asks first when this one still has unsaved lines.
  * On a phone each money figure uses the full width so Amount due is not cut off.
  * A line can be left out of the tax.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import API_BASE_URL from '../config/api';
 import { PROJECT_WORK_TYPES, DEFAULT_PROJECT_WORK_TYPE } from '../constants/projectWorkTypes';
@@ -39,13 +48,25 @@ import {
   SERVICE_JOB_STATUSES,
   computeServiceJobTotals,
   customerJobMoney,
+  customerReceipt,
+  jobBooksNote,
   jobDraftFromBid,
+  materialCostOnJob,
   normalizeServiceJobNotes,
+  planRollup,
   serviceJobMatchesStatus,
 } from '../constants/customerWork';
 import { formatJobLabel } from '../constants/jobIdentity';
 import { purchaseOrderDraftFromJob } from '../utils/purchaseOrders';
-import { applyQuickPick, applyQuickPickToBid, compareQuickPicks, moveQuickPick, normalizeQuickPick, orderQuickPicks, quickPickAvailability, quickPickLabel, quickPickStock } from '../utils/quickPicks';
+import {
+  clearJobDraft,
+  jobDraftKey,
+  jobPagePath,
+  loadJobDraft,
+  readJobDrafts,
+  saveJobDraft,
+} from '../utils/jobDraft';
+import { applyQuickPick, applyQuickPickToBid, compareQuickPicks, moveQuickPick, normalizeQuickPick, orderQuickPicks, quickPickAvailability, quickPickLabel, quickPickStock, quickPickUsage } from '../utils/quickPicks';
 import { priceFromPaid } from '../utils/linePrice';
 import QuickPickList, { QuickPickName } from './QuickPickList';
 import {
@@ -58,6 +79,7 @@ import {
 import { sectionIsOpen, sectionToggleKey } from '../constants/sectionToggles';
 import { AlignedFormGrid, AlignedFormField } from './common/AlignedFormGrid';
 import SectionToggle from './SectionToggle';
+import FormStatus from './FormStatus';
 
 const money = (value) =>
   `$${(Number(value) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -169,6 +191,24 @@ function linesFromJob(job) {
   return lines.length ? lines : [emptyLine()];
 }
 
+function editorForPage(customer, jobPage) {
+  const jobId = jobPage?.jobId || 'new';
+  const record = jobId === 'new'
+    ? null
+    : (customer.serviceJobs || []).find((job) => String(job._id) === String(jobId)) || null;
+  const serverForm = record ? jobFromRecord(record) : emptyJob(customer);
+  const draft = loadJobDraft(customer._id, jobId);
+  const form = draft?.form || serverForm;
+  return {
+    form,
+    openLines: draft?.openLines
+      ? new Set(draft.openLines)
+      : editableLineIndexes(form.chargeLines),
+    editingJobId: jobId === 'new' ? null : (record?._id || jobId),
+    baseline: JSON.stringify(serverForm),
+  };
+}
+
 function jobFromRecord(job) {
   return {
     name: job.name || '',
@@ -265,6 +305,10 @@ function JobMoneyPanel({
   totals,
   paid,
   balance,
+  quoted = null,
+  cost = null,
+  booksNote = '',
+  receiptKind = 'none',
   taxRate = '',
   paidAmount = '',
   paidDate = '',
@@ -290,7 +334,7 @@ function JobMoneyPanel({
           <JobField label="Tax rate (%)" htmlFor="job-tax-rate">
             <input id="job-tax-rate" type="number" min="0" step="0.01" value={taxRate} onChange={(event) => onTaxRate(event.target.value)} className={`${fieldClass} min-w-0 max-w-full`} />
           </JobField>
-          <JobField label="Paid amount" htmlFor="job-paid">
+          <JobField label="Received" htmlFor="job-paid">
             <input id="job-paid" type="number" min="0" step="0.01" value={paidAmount} onChange={(event) => onPaid(event.target.value)} className={`${fieldClass} min-w-0 max-w-full`} />
           </JobField>
           <JobField label="Paid date" htmlFor="job-paid-date">
@@ -299,9 +343,15 @@ function JobMoneyPanel({
         </div>
       ) : null}
       <div className="mt-4 grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-3">
+        {quoted == null ? null : <MoneyFigure label="Quoted" value={money(quoted)} />}
+        {cost == null ? null : <MoneyFigure label="Cost so far" value={money(cost)} />}
         {editing ? null : <MoneyFigure label="Paid" value={paid == null ? '—' : money(paid)} />}
         <MoneyFigure label="Balance" value={signedMoney(balance)} emphasis />
       </div>
+      {receiptKind === 'deposit' ? (
+        <p className="mt-3 text-sm text-slate-700">Deposit received. This job is not paid in full.</p>
+      ) : null}
+      {booksNote ? <p className="mt-2 text-sm text-slate-700">{booksNote}</p> : null}
     </section>
   );
 }
@@ -315,18 +365,28 @@ function JobSection({ title, children }) {
   );
 }
 
-export default function CustomerWork({ customer, onSaved }) {
+export default function CustomerWork({ customer, onSaved, jobPage = null, initialSaveNotice = '' }) {
   const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const editorSeed = useRef(undefined);
+  if (editorSeed.current === undefined) {
+    editorSeed.current = jobPage ? editorForPage(customer, jobPage) : null;
+  }
+  const seeded = editorSeed.current;
   const auth = { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } };
   const jobs = customer.serviceJobs || [];
   const bids = customer.bids || [];
 
   const [statusFilter, setStatusFilter] = useState('');
-  const [jobFormOpen, setJobFormOpen] = useState(false);
-  const [jobForm, setJobForm] = useState(() => emptyJob(customer));
-  const [openLines, setOpenLines] = useState(() => editableLineIndexes(emptyJob(customer).chargeLines));
-  const [editingJobId, setEditingJobId] = useState(null);
+  const [jobFormOpen, setJobFormOpen] = useState(() => Boolean(jobPage));
+  const [jobForm, setJobForm] = useState(() => seeded?.form || emptyJob(customer));
+  const [openLines, setOpenLines] = useState(() => seeded?.openLines || editableLineIndexes(emptyJob(customer).chargeLines));
+  const [editingJobId, setEditingJobId] = useState(() => seeded?.editingJobId ?? null);
+  const baselineRef = useRef(seeded?.baseline || '');
   const [jobError, setJobError] = useState('');
+  const [jobNotice, setJobNotice] = useState(initialSaveNotice);
+  const [bidNotice, setBidNotice] = useState('');
+  const [noteNotice, setNoteNotice] = useState('');
   const [noteDrafts, setNoteDrafts] = useState({});
   const [editingNote, setEditingNote] = useState(null);
   const [noteError, setNoteError] = useState('');
@@ -353,8 +413,23 @@ export default function CustomerWork({ customer, onSaved }) {
     () => jobs.filter((job) => serviceJobMatchesStatus(job, statusFilter)),
     [jobs, statusFilter]
   );
+  const planSummaries = useMemo(
+    () => (customer.plans || []).map((plan) => ({
+      plan,
+      rollup: planRollup(plan._id, { jobs, bids }),
+    })).filter((row) => row.rollup.jobCount > 0 || row.rollup.bidCount > 0),
+    [customer.plans, jobs, bids]
+  );
 
-  const quickPicksOpen = jobFormOpen || Boolean(bidEditor);
+  const quickPicksOpen = Boolean(jobPage) || jobFormOpen || Boolean(bidEditor);
+  const pageRecord = jobPage
+    ? (jobs.find((job) => String(job._id) === String(jobPage.jobId)) || null)
+    : null;
+  const pageLabel = !jobPage
+    ? ''
+    : jobPage.jobId === 'new'
+      ? (String(jobForm.name || '').trim() || 'New job')
+      : formatJobLabel({ jobNumber: pageRecord?.jobNumber, name: jobForm.name || pageRecord?.name });
   useEffect(() => {
     if (!quickPicksOpen) return undefined;
     let cancelled = false;
@@ -404,9 +479,25 @@ export default function CustomerWork({ customer, onSaved }) {
     };
   }, [jobFormOpen]);
 
+  useEffect(() => {
+    if (!jobPage) return undefined;
+    const dirty = JSON.stringify(jobForm) !== baselineRef.current;
+    saveJobDraft({
+      customerId: customer._id,
+      jobId: jobPage.jobId,
+      label: pageLabel,
+      form: jobForm,
+      openLines: [...openLines],
+      dirty,
+    });
+    return undefined;
+  }, [jobPage, jobForm, openLines, customer, pageLabel]);
+
   const liveTotals = useMemo(() => computeServiceJobTotals(jobForm), [jobForm]);
   const livePaid = jobForm.paidAmount === '' || jobForm.paidAmount == null ? null : (Number(jobForm.paidAmount) || 0);
   const liveBalance = Math.round((liveTotals.amountDue - (livePaid || 0)) * 100) / 100;
+  const formBid = (bids || []).find((bid) => jobForm.bidId && String(bid._id) === String(jobForm.bidId));
+  const formMoneyJob = { ...jobForm, amountDue: liveTotals.amountDue };
   const customerMoney = useMemo(() => customerJobMoney(jobs), [jobs]);
 
   const reservedForPick = (pick, lines) => (Array.isArray(lines) ? lines : []).reduce((sum, line) => {
@@ -422,13 +513,17 @@ export default function CustomerWork({ customer, onSaved }) {
   const addQuickPickToBid = (id) => {
     const pick = quickPicks.find((item) => item._id === id);
     if (!pick) return;
-    setBidForm((prev) => ({ ...prev, lines: applyQuickPickToBid(prev.lines, pick) }));
+    setBidForm((prev) => {
+      if (quickPickUsage(pick, prev.lines, { place: 'bid' }).used) return prev;
+      return { ...prev, lines: applyQuickPickToBid(prev.lines, pick) };
+    });
   };
 
   const addQuickPick = (id) => {
     const pick = quickPicks.find((item) => item._id === id);
     if (!pick) return;
     setJobForm((prev) => {
+      if (quickPickUsage(pick, prev.chargeLines).used) return prev;
       const availability = quickPickAvailability(pick, inventoryItems, reservedForPick(pick, prev.chargeLines));
       const draw = availability.status === 'in' && availability.available > 0;
       const chargeLines = applyQuickPick(prev.chargeLines, pick).map((line) => ({
@@ -553,8 +648,12 @@ export default function CustomerWork({ customer, onSaved }) {
     });
   };
 
-  const updateJob = (field, value) => setJobForm((prev) => ({ ...prev, [field]: value }));
+  const updateJob = (field, value) => {
+    setJobNotice('');
+    setJobForm((prev) => ({ ...prev, [field]: value }));
+  };
   const updateCharge = (index, field, value) => {
+    setJobNotice('');
     setJobForm((prev) => ({
       ...prev,
       chargeLines: prev.chargeLines.map((line, lineIndex) => {
@@ -578,6 +677,29 @@ export default function CustomerWork({ customer, onSaved }) {
     setJobFormOpen(false);
   };
 
+  const discardJob = () => {
+    const dirty = Boolean(jobPage) && JSON.stringify(jobForm) !== baselineRef.current;
+    if (dirty && !window.confirm('Discard unsaved changes?')) return;
+    if (jobPage) {
+      clearJobDraft(customer._id, jobPage.jobId);
+      navigate(`/customers/${customer._id}`);
+      return;
+    }
+    resetJob();
+  };
+
+  const openJobPage = (jobId) => {
+    const nextKey = jobDraftKey(customer._id, jobId);
+    const blocking = readJobDrafts()
+      .filter((draft) => jobDraftKey(draft.customerId, draft.jobId) !== nextKey)
+      .sort((left, right) => (right.updatedAt || 0) - (left.updatedAt || 0));
+    if (blocking.length) {
+      const label = blocking[0].label || 'Another job';
+      if (!window.confirm(`${label} has unsaved changes. Open this job anyway?`)) return;
+    }
+    navigate(jobPagePath(customer._id, jobId), { state: { customer } });
+  };
+
   const saveJob = async (event) => {
     event.preventDefault();
     setJobError('');
@@ -597,15 +719,30 @@ export default function CustomerWork({ customer, onSaved }) {
       return;
     }
     try {
-      if (editingJobId) {
-        await axios.put(
+      const response = editingJobId
+        ? await axios.put(
           `${API_BASE_URL}/api/customers/${customer._id}/service-jobs/${editingJobId}`,
           payload,
           auth
-        );
-      } else {
-        await axios.post(`${API_BASE_URL}/api/customers/${customer._id}/service-jobs`, payload, auth);
+        )
+        : await axios.post(`${API_BASE_URL}/api/customers/${customer._id}/service-jobs`, payload, auth);
+      const notice = editingJobId ? 'Job saved' : 'Job added';
+      if (jobPage) {
+        clearJobDraft(customer._id, jobPage.jobId);
+        baselineRef.current = JSON.stringify(jobForm);
+        const savedCustomer = await onSaved();
+        const createdId = response?.data?._id;
+        if (!editingJobId && createdId) {
+          navigate(jobPagePath(customer._id, createdId), {
+            replace: true,
+            state: { customer: savedCustomer || customer, saveNotice: notice },
+          });
+          return;
+        }
+        setJobNotice(notice);
+        return;
       }
+      setJobNotice(notice);
       resetJob();
       await onSaved();
     } catch (err) {
@@ -624,6 +761,7 @@ export default function CustomerWork({ customer, onSaved }) {
         auth
       );
       setNoteDrafts((prev) => ({ ...prev, [job._id]: '' }));
+      setNoteNotice({ jobId: job._id, message: 'Note saved' });
       await onSaved();
     } catch (err) {
       setNoteError(err.response?.data?.msg || 'Failed to add note');
@@ -641,6 +779,7 @@ export default function CustomerWork({ customer, onSaved }) {
         auth
       );
       setEditingNote(null);
+      setNoteNotice({ jobId: job._id, message: 'Note saved' });
       await onSaved();
     } catch (err) {
       setNoteError(err.response?.data?.msg || 'Failed to save note');
@@ -705,15 +844,6 @@ export default function CustomerWork({ customer, onSaved }) {
     }
   };
 
-  const editJob = (job) => {
-    const next = jobFromRecord(job);
-    setEditingJobId(job._id);
-    setJobForm(next);
-    setOpenLines(editableLineIndexes(next.chargeLines));
-    setJobError('');
-    setJobFormOpen(true);
-  };
-
   const deleteJob = async (job) => {
     const label = formatJobLabel(job);
     if (!window.confirm(`Delete ${label}?`)) return;
@@ -751,6 +881,7 @@ export default function CustomerWork({ customer, onSaved }) {
       } else {
         await axios.post(`${API_BASE_URL}/api/customers/${customer._id}/bids`, payload, auth);
       }
+      setBidNotice(bidEditor && bidEditor !== 'new' ? 'Bid saved' : 'Bid added');
       setBidEditor(null);
       setBidForm(emptyBid());
       await onSaved();
@@ -828,6 +959,14 @@ export default function CustomerWork({ customer, onSaved }) {
 
   return (
     <div className="space-y-6">
+      {jobPage ? (
+        <header aria-label="Job" className="sticky top-16 z-30 border-b border-emerald-200 bg-white px-4 py-3 shadow-sm">
+          <p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">Editing</p>
+          <h1 className="text-lg font-semibold text-slate-900">{pageLabel}</h1>
+        </header>
+      ) : null}
+      {jobPage ? null : (
+      <>
       <p className="text-sm text-slate-600">
         Jobs are single tickets with line items. Bids are quotes and stay separate.
       </p>
@@ -839,6 +978,16 @@ export default function CustomerWork({ customer, onSaved }) {
       </section>
 
       <SectionToggle title="Jobs">
+        {planSummaries.length > 0 ? (
+          <div className="mb-4 space-y-2" role="region" aria-label="Plan totals">
+            <h3 className="text-sm font-semibold text-slate-700">Plan totals</h3>
+            {planSummaries.map(({ plan, rollup }) => (
+              <p key={plan._id} data-testid={`plan-rollup-${plan._id}`}>
+                {plan.name} · {rollup.jobCount} {rollup.jobCount === 1 ? 'job' : 'jobs'} · Due {money(rollup.amountDue)} · Paid {money(rollup.paid)} · Quoted {money(rollup.quoted)}
+              </p>
+            ))}
+          </div>
+        ) : null}
         <div className="flex justify-end mb-4">
           <AlignedFormField label="Job status" htmlFor="job-status-filter">
             <select
@@ -880,13 +1029,21 @@ export default function CustomerWork({ customer, onSaved }) {
                         {purchaseOrderDraftFromJob(job).items.length > 0 ? (
                           <button type="button" className="btn-row btn-row-secondary" onClick={() => openPurchaseOrder(job)}>Create PO</button>
                         ) : null}
-                        <button type="button" className="btn-row btn-row-secondary" onClick={() => editJob(job)}>Edit</button>
+                        <button type="button" className="btn-row btn-row-secondary" onClick={() => openJobPage(job._id)}>Edit</button>
                         <button type="button" className="btn-row btn-row-danger" onClick={() => deleteJob(job)}>Delete</button>
                       </div>
                     </div>
                   </div>
                   <div className="mt-4">
-                    <JobMoneyPanel totals={ticketMoney} paid={ticketMoney.paid} balance={ticketMoney.balance} />
+                    <JobMoneyPanel
+                      totals={ticketMoney}
+                      paid={ticketMoney.paid}
+                      balance={ticketMoney.balance}
+                      quoted={relatedBid ? quotedAmountForBid(relatedBid) : null}
+                      cost={materialCostOnJob(job)}
+                      booksNote={jobBooksNote(job)}
+                      receiptKind={customerReceipt(job).kind}
+                    />
                   </div>
                   {poJobId === job._id ? (
                     <div className="mt-3 border-t border-slate-200 pt-3">
@@ -923,6 +1080,7 @@ export default function CustomerWork({ customer, onSaved }) {
                   ) : null}
                   <div className="mt-3 border-t border-slate-200 pt-3">
                     <h4 className="font-medium mb-2">Notes</h4>
+                    {noteNotice?.jobId === job._id ? <FormStatus message={noteNotice.message} tone="success" /> : null}
                     {noteError ? <p role="alert" className="text-red-700 mb-2">{noteError}</p> : null}
                     {normalizeServiceJobNotes(job.notes).length === 0 ? (
                       <p className="text-sm text-slate-600 mb-2">No notes yet.</p>
@@ -985,13 +1143,15 @@ export default function CustomerWork({ customer, onSaved }) {
           </div>
         )}
 
-        <SectionToggle
-          nested
-          title={editingJobId ? 'Edit job' : 'New job'}
-          open={jobFormOpen}
-          onOpenChange={setJobFormOpen}
-        >
-        <form aria-label="Job ticket" onSubmit={saveJob} className="card-surface space-y-6 p-4 text-slate-900 md:p-6">
+        <div className="flex justify-end">
+          <button type="button" className="btn-secondary" onClick={() => openJobPage('new')}>New job</button>
+        </div>
+      </SectionToggle>
+      </>
+      )}
+
+      {jobPage ? (
+        <form id="job-ticket-form" aria-label="Job ticket" onSubmit={saveJob} className="card-surface space-y-6 p-4 text-slate-900 md:p-6">
           {editingJobId ? (
             <p className="text-sm font-semibold uppercase tracking-wide text-emerald-700">
               {jobs.find((job) => job._id === editingJobId)?.jobNumber}
@@ -1003,6 +1163,10 @@ export default function CustomerWork({ customer, onSaved }) {
             totals={liveTotals}
             paid={livePaid}
             balance={liveBalance}
+            quoted={formBid ? quotedAmountForBid(formBid) : null}
+            cost={materialCostOnJob(formMoneyJob)}
+            booksNote={jobBooksNote(formMoneyJob)}
+            receiptKind={customerReceipt(formMoneyJob).kind}
             taxRate={jobForm.taxRate}
             paidAmount={jobForm.paidAmount}
             paidDate={jobForm.paidDate}
@@ -1080,6 +1244,7 @@ export default function CustomerWork({ customer, onSaved }) {
             <p className="text-sm leading-relaxed text-slate-600">
               Price is what you charge. Leave Paid blank until you buy the item.
               Add to line fills an empty line, or adds another line when this one already has a part.
+              A part already on this job is grayed out and shows how many are on the ticket.
               In stock is used from the shelf when you save. Out of stock and parts not in inventory can still be added.
             </p>
             <SectionToggle nested title="Quick picks">
@@ -1095,8 +1260,10 @@ export default function CustomerWork({ customer, onSaved }) {
                 <option value="">Add a saved part</option>
                 {[...quickPicks].sort(compareQuickPicks).map((pick) => {
                   const availability = quickPickAvailability(pick, inventoryItems, reservedForPick(pick, jobForm.chargeLines));
+                  const usage = quickPickUsage(pick, jobForm.chargeLines);
+                  const cue = usage.used ? usage.cue : availability.cue;
                   return (
-                    <option key={pick._id} value={pick._id}>{`${quickPickLabel(pick)} · ${availability.cue}`}</option>
+                    <option key={pick._id} value={pick._id} disabled={usage.used}>{`${quickPickLabel(pick)} · ${cue}`}</option>
                   );
                 })}
               </select>
@@ -1105,15 +1272,16 @@ export default function CustomerWork({ customer, onSaved }) {
             <QuickPickList
               picks={quickPicks}
               onMove={reorderQuickPicks}
-              itemClassName={(pick) => (
-                quickPickLineNotice?.ok && quickPickLineNotice.id === pick._id
-                  ? 'border-emerald-400 bg-emerald-50'
-                  : 'border-emerald-200 bg-white'
-              )}
+              itemClassName={(pick) => {
+                if (quickPickUsage(pick, jobForm.chargeLines).used) return 'border-slate-300 bg-slate-100';
+                if (quickPickLineNotice?.ok && quickPickLineNotice.id === pick._id) return 'border-emerald-400 bg-emerald-50';
+                return 'border-emerald-200 bg-white';
+              }}
             >
               {(pick) => {
                 const stock = quickPickStock(pick, inventoryItems);
                 const availability = quickPickAvailability(pick, inventoryItems, reservedForPick(pick, jobForm.chargeLines));
+                const usage = quickPickUsage(pick, jobForm.chargeLines);
                 const cueClass = availability.cue === 'Out of stock'
                   ? 'font-semibold text-amber-700'
                   : availability.cue === 'Not in inventory'
@@ -1123,7 +1291,11 @@ export default function CustomerWork({ customer, onSaved }) {
                 return {
                   label: (
                     <QuickPickName pick={pick}>
-                      <span className={`mt-1 block ${cueClass}`}>{availability.cue}</span>
+                      {usage.used ? (
+                        <span className="mt-1 block font-semibold text-slate-800">{usage.cue}</span>
+                      ) : (
+                        <span className={`mt-1 block ${cueClass}`}>{availability.cue}</span>
+                      )}
                       {justSaved ? <span className="mt-1 block font-semibold text-emerald-800">Saved</span> : null}
                     </QuickPickName>
                   ),
@@ -1134,6 +1306,7 @@ export default function CustomerWork({ customer, onSaved }) {
                         className="btn-row btn-row-primary"
                         aria-label={`Add ${String(pick.description || pick.sku || 'part').trim()} to the line`}
                         onClick={() => addQuickPick(pick._id)}
+                        disabled={usage.used}
                       >
                         Add to line
                       </button>
@@ -1231,14 +1404,10 @@ export default function CustomerWork({ customer, onSaved }) {
                 </div>
                 <div className="flex flex-wrap items-center justify-end gap-2">
                   {quickPickLineNotice?.index === index ? (
-                    <p
-                      role="status"
-                      className={quickPickLineNotice.ok
-                        ? 'mr-auto rounded-full bg-emerald-100 px-3 py-1 text-sm font-semibold text-emerald-800'
-                        : 'mr-auto text-sm font-semibold text-red-700'}
-                    >
-                      {quickPickLineNotice.text}
-                    </p>
+                    <FormStatus
+                      message={quickPickLineNotice.text}
+                      tone={quickPickLineNotice.ok ? 'success' : 'error'}
+                    />
                   ) : null}
                   <button type="button" className="btn-row btn-row-secondary" onClick={() => toggleLine(index)}>
                     Done
@@ -1272,20 +1441,23 @@ export default function CustomerWork({ customer, onSaved }) {
             </button>
           </JobSection>
 
-          <div className="flex gap-2">
-            <button type="submit" className="btn-primary">{editingJobId ? 'Save job' : 'Add job'}</button>
-            {editingJobId ? (
-              <button type="button" className="btn-secondary" onClick={resetJob}>Cancel</button>
-            ) : null}
+          <div className="flex flex-col gap-3">
+            <FormStatus message={jobNotice} tone="success" />
+            <div className="flex flex-wrap items-center gap-2">
+              <button type="submit" className="btn-primary">{editingJobId ? 'Save job' : 'Add job'}</button>
+              {editingJobId ? (
+                <button type="button" className="btn-secondary" onClick={discardJob}>Cancel</button>
+              ) : null}
+              <button type="button" className="btn-secondary" onClick={discardJob}>Discard</button>
+              <Link to={`/customers/${customer._id}`} className="btn-secondary">Back to {customer.name}</Link>
+            </div>
           </div>
         </form>
-        </SectionToggle>
-      </SectionToggle>
+      ) : null}
 
-      <SectionToggle
-        title="Bids"
-        actions={<button type="button" className="btn-secondary" onClick={openNewBid}>Add bid</button>}
-      >
+      {jobPage ? null : (
+      <SectionToggle title="Bids">
+        <FormStatus message={bidNotice} tone="success" />
         {bids.length === 0 ? (
           <p className="text-slate-600">No bids yet. A bid can be declined without becoming a job.</p>
         ) : (
@@ -1381,8 +1553,9 @@ export default function CustomerWork({ customer, onSaved }) {
               </AlignedFormField>
             </AlignedFormGrid>
             <p className="mb-2 text-sm leading-relaxed text-slate-600">
-              Add to line fills an empty bid line, or adds another line when this one already has a part.
-              The price on the quick pick becomes the estimate.
+              Add to line fills an empty bid line, or adds another line when this one already has a different part.
+              A part already on this bid is grayed out and shows how many are on the quote.
+              Change that count in Bid quantity. The price on the quick pick becomes the estimate.
             </p>
             <AlignedFormField label="Bid quick pick" htmlFor="bid-quick-pick" className="mb-3">
               <select
@@ -1394,9 +1567,13 @@ export default function CustomerWork({ customer, onSaved }) {
                 className={compactFieldClass}
               >
                 <option value="">Add a saved part</option>
-                {[...quickPicks].sort(compareQuickPicks).map((pick) => (
-                  <option key={pick._id} value={pick._id}>{quickPickLabel(pick)}</option>
-                ))}
+                {[...quickPicks].sort(compareQuickPicks).map((pick) => {
+                  const usage = quickPickUsage(pick, bidForm.lines, { place: 'bid' });
+                  const label = usage.used ? `${quickPickLabel(pick)} · ${usage.cue}` : quickPickLabel(pick);
+                  return (
+                    <option key={pick._id} value={pick._id} disabled={usage.used}>{label}</option>
+                  );
+                })}
               </select>
             </AlignedFormField>
             <QuickPickList
@@ -1404,20 +1581,35 @@ export default function CustomerWork({ customer, onSaved }) {
               onMove={reorderQuickPicks}
               label="Bid quick picks"
               className="mb-3"
+              itemClassName={(pick) => (
+                quickPickUsage(pick, bidForm.lines, { place: 'bid' }).used
+                  ? 'border-slate-300 bg-slate-100'
+                  : 'border-emerald-200 bg-white'
+              )}
             >
-              {(pick) => ({
-                label: <QuickPickName pick={pick} />,
-                actions: (
-                  <button
-                    type="button"
-                    className="btn-row btn-row-primary"
-                    aria-label={`Add ${String(pick.description || pick.sku || 'part').trim()} to the bid line`}
-                    onClick={() => addQuickPickToBid(pick._id)}
-                  >
-                    Add to line
-                  </button>
-                ),
-              })}
+              {(pick) => {
+                const usage = quickPickUsage(pick, bidForm.lines, { place: 'bid' });
+                return {
+                  label: (
+                    <QuickPickName pick={pick}>
+                      {usage.used ? (
+                        <span className="mt-1 block font-semibold text-slate-800">{usage.cue}</span>
+                      ) : null}
+                    </QuickPickName>
+                  ),
+                  actions: (
+                    <button
+                      type="button"
+                      className="btn-row btn-row-primary"
+                      aria-label={`Add ${String(pick.description || pick.sku || 'part').trim()} to the bid line`}
+                      onClick={() => addQuickPickToBid(pick._id)}
+                      disabled={usage.used}
+                    >
+                      Add to line
+                    </button>
+                  ),
+                };
+              }}
             </QuickPickList>
             {bidForm.lines.map((line, index) => (
               <AlignedFormGrid key={`bid-line-${index}`} className="mb-2">
@@ -1451,7 +1643,11 @@ export default function CustomerWork({ customer, onSaved }) {
           </form>
           </SectionToggle>
         ) : null}
+        <div className="flex justify-end">
+          <button type="button" className="btn-secondary" onClick={openNewBid}>Add bid</button>
+        </div>
       </SectionToggle>
+      )}
     </div>
   );
 }

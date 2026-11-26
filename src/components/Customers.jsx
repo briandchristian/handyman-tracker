@@ -10,6 +10,7 @@ import API_BASE_URL from '../config/api';
 import { AlignedFormGrid, AlignedFormField } from './common/AlignedFormGrid';
 import { CUSTOMER_KINDS, customerKindLabel } from '../constants/customerPeople';
 import SectionToggle from './SectionToggle';
+import FormStatus from './FormStatus';
 
 function jobCountLabel(count) {
   if (!count) return 'No jobs';
@@ -36,6 +37,7 @@ export default function Customers() {
     kind: '',
   });
   const [searchQuery, setSearchQuery] = useState('');
+  const [saveNotice, setSaveNotice] = useState('');
 
   useEffect(() => {
     fetchCustomers();
@@ -50,6 +52,7 @@ export default function Customers() {
     try {
       await axios.post(`${API_BASE_URL}/api/customers`, newCustomer, { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } });
       setNewCustomer({ name: '', email: '', phone: '', address: '', accountNumber: '', kind: '' });
+      setSaveNotice('Customer saved');
       fetchCustomers();
     } catch (err) {
       console.error('Error adding customer:', err);
@@ -87,6 +90,7 @@ export default function Customers() {
     <div className="p-4 md:p-6 text-black min-h-screen flex flex-col max-w-6xl mx-auto">
       <div className="mb-6">
         <h1 className="text-2xl text-black">Customers</h1>
+        <FormStatus message={saveNotice} tone="success" />
       </div>
 
       <div className="flex-1 mb-6">

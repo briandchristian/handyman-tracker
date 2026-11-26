@@ -475,3 +475,45 @@ export function planRollup(planId, { jobs = [], bids = [] } = {}) {
     quoted: money(attachedBids.reduce((sum, bid) => sum + (Number(bid.quotedAmount) || 0), 0)),
   };
 }
+
+/** Part cost on the ticket. A price with no paid amount is only a charge. */
+export function materialCostOnJob(job = {}) {
+  return partPaidTotal(serviceJobLines(job).filter(lineTracksInventory));
+}
+
+/**
+ * none: nothing received.
+ * deposit: a partial receipt. The job is not paid in full.
+ * paid: the status is paid, or the receipt covers the bill.
+ * A recorded payment still recognizes the full bill in accounting.
+ */
+export function customerReceipt(job = {}) {
+  const raw = job?.paidAmount;
+  const status = String(job?.status || '').trim().toLowerCase();
+  if (raw === '' || raw == null) {
+    return { kind: status === 'paid' ? 'paid' : 'none', amount: null };
+  }
+  const amount = Number(raw) || 0;
+  const due = Number(job?.amountDue) || 0;
+  if (status === 'paid' || (due > 0 && amount + 0.009 >= due)) {
+    return { kind: 'paid', amount };
+  }
+  if (amount > 0) return { kind: 'deposit', amount };
+  return { kind: 'none', amount };
+}
+
+/**
+ * While a ticket is scheduled, accounting posts part prices only.
+ * A payment recognizes the whole bill, so say that instead.
+ */
+export function jobBooksNote(job = {}) {
+  const status = String(job?.status || '').trim().toLowerCase();
+  const closed = status === 'completed' || status === 'invoiced' || status === 'paid';
+  if (!closed && customerReceipt(job).kind === 'deposit') {
+    return 'Accounting counts the full bill because a payment is recorded.';
+  }
+  if (closed || serviceJobHasPayment(job)) return '';
+  const tracked = serviceJobLines(job).filter(lineTracksInventory);
+  if (!tracked.length) return '';
+  return 'Accounting counts part prices only until this job is completed.';
+}

@@ -4,6 +4,7 @@ import axios from 'axios';
 import { format } from 'date-fns';
 import API_BASE_URL from '../config/api';
 import QuickReorder from './QuickReorder';
+import FormStatus from './FormStatus';
 
 export default function Suppliers() {
   const location = useLocation();
@@ -18,6 +19,7 @@ export default function Suppliers() {
   const [showPOModal, setShowPOModal] = useState(false);
   const [showManualPOModal, setShowManualPOModal] = useState(false);
   const [poData, setPOData] = useState(null);
+  const [saveNotice, setSaveNotice] = useState('');
 
   const categories = ['Electrical', 'Plumbing', 'Lumber', 'Hardware', 'HVAC', 'Roofing', 'Flooring', 'Paint'];
 
@@ -62,6 +64,7 @@ export default function Suppliers() {
         {},
         { headers: { Authorization: `Bearer ${token}` } }
       );
+      setSaveNotice('Supplier saved');
       fetchSuppliers();
     } catch (err) {
       console.error('Error toggling favorite:', err);
@@ -102,6 +105,7 @@ export default function Suppliers() {
 
   return (
     <div className="p-4 md:p-6 text-black max-w-6xl mx-auto">
+      <FormStatus message={saveNotice} tone="success" />
       {/* Header */}
       <div className="mb-6">
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 mb-4">
@@ -389,6 +393,7 @@ export default function Suppliers() {
       {showModal && selectedSupplier && (
         <SupplierModal
           supplier={selectedSupplier}
+          onSaved={setSaveNotice}
           onClose={() => {
             setShowModal(false);
             setSelectedSupplier(null);
@@ -406,9 +411,10 @@ export default function Suppliers() {
             setShowPOModal(false);
             setPOData(null);
           }}
-          onSuccess={() => {
+          onSuccess={(message) => {
             setShowPOModal(false);
             setPOData(null);
+            if (message) setSaveNotice(message);
             fetchSuppliers(); // Refresh to update stats
           }}
         />
@@ -418,8 +424,9 @@ export default function Suppliers() {
         <ManualPOCreationModal
           suppliers={suppliers}
           onClose={() => setShowManualPOModal(false)}
-          onSuccess={() => {
+          onSuccess={(message) => {
             setShowManualPOModal(false);
+            if (message) setSaveNotice(message);
             fetchSuppliers();
           }}
         />
@@ -437,7 +444,7 @@ export default function Suppliers() {
 }
 
 // Supplier Detail Modal Component
-function SupplierModal({ supplier, onClose }) {
+function SupplierModal({ supplier, onClose, onSaved }) {
   const [formData, setFormData] = useState({
     name: supplier.supplier?.name || supplier.name || '',
     contactName: supplier.supplier?.contactName || supplier.contactName || '',
@@ -455,6 +462,7 @@ function SupplierModal({ supplier, onClose }) {
     },
   });
   const [activeTab, setActiveTab] = useState('details'); // 'details', 'catalog', 'orders'
+  const [notice, setNotice] = useState('');
 
   const handleSave = async () => {
     try {
@@ -463,12 +471,12 @@ function SupplierModal({ supplier, onClose }) {
         await axios.post(`${API_BASE_URL}/api/suppliers`, formData, {
           headers: { Authorization: `Bearer ${token}` }
         });
-        alert('✅ Supplier created successfully!');
+        onSaved?.('Supplier saved');
       } else {
         await axios.put(`${API_BASE_URL}/api/suppliers/${supplier.supplier?._id || supplier._id}`, formData, {
           headers: { Authorization: `Bearer ${token}` }
         });
-        alert('✅ Supplier updated successfully!');
+        onSaved?.('Supplier saved');
       }
       onClose();
     } catch (err) {
@@ -491,6 +499,9 @@ function SupplierModal({ supplier, onClose }) {
           >
             ×
           </button>
+        </div>
+        <div className="px-6 pt-4">
+          <FormStatus message={notice} tone="success" />
         </div>
 
         {/* Tabs */}
@@ -801,8 +812,7 @@ function POCreationModal({ poData, suppliers, onClose, onSuccess }) {
         headers: { Authorization: `Bearer ${token}` }
       });
 
-      alert('✅ Purchase Order created successfully!');
-      onSuccess();
+      onSuccess('Purchase order saved');
     } catch (err) {
       console.error('Error creating PO:', err);
       alert('❌ Failed to create purchase order: ' + (err.response?.data?.msg || err.message));
@@ -1064,8 +1074,7 @@ function ManualPOCreationModal({ suppliers, onClose, onSuccess }) {
       await axios.post(`${API_BASE_URL}/api/purchase-orders`, payload, {
         headers: { Authorization: `Bearer ${token}` }
       });
-      alert('✅ Manual purchase order created!');
-      onSuccess();
+      onSuccess('Purchase order saved');
     } catch (err) {
       console.error('Error creating manual PO:', err);
       alert('❌ Failed to create purchase order');
@@ -1269,7 +1278,7 @@ function CatalogTab({ supplier, onUpdate }) {
       setCatalogItems(updatedCatalog);
       setNewItem({ sku: '', description: '', unit: 'each', price: 0 });
       setShowAddForm(false);
-      alert('✅ Item added to catalog!');
+      setNotice('Catalog item saved');
     } catch (err) {
       console.error('Error adding catalog item:', err);
       alert('❌ Failed to add item');
@@ -1292,7 +1301,7 @@ function CatalogTab({ supplier, onUpdate }) {
       });
 
       setCatalogItems(updatedCatalog);
-      alert('✅ Item deleted from catalog!');
+      setNotice('Catalog item saved');
     } catch (err) {
       console.error('Error deleting catalog item:', err);
       alert('❌ Failed to delete item');
@@ -1339,7 +1348,7 @@ function CatalogTab({ supplier, onUpdate }) {
 
       setCatalogItems(updatedCatalog);
       cancelEditItem();
-      alert('✅ Catalog item updated!');
+      setNotice('Catalog item saved');
       onUpdate?.();
     } catch (err) {
       console.error('Error updating catalog item:', err);
@@ -1392,7 +1401,7 @@ function CatalogTab({ supplier, onUpdate }) {
         });
 
         setCatalogItems(updatedCatalog);
-        alert(`✅ Imported ${parsedItems.length} items from CSV!`);
+        setNotice(`Imported ${parsedItems.length} items`);
       } catch (err) {
         console.error('Error parsing CSV:', err);
         alert('❌ Failed to parse CSV file. Expected format: SKU, Description, Unit, Price');

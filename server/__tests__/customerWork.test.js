@@ -13,6 +13,9 @@ import {
   computeServiceJobTotals,
   customerJobMoney,
   nextCustomerRecordNumber,
+  customerReceipt,
+  jobBooksNote,
+  materialCostOnJob,
   planRollup,
   serviceJobMatchesStatus,
   validateBid,
@@ -293,5 +296,42 @@ describe('customer bids and projects', () => {
     expect(rollup.amountDue).toBe(4200);
     expect(rollup.paid).toBe(2000);
     expect(rollup.quoted).toBe(8400);
+  });
+});
+
+describe('job readout', () => {
+  test('counts part cost and tells a scheduled job that the books use part prices only', () => {
+    const job = {
+      status: 'scheduled',
+      amountDue: 1222.76,
+      chargeLines: [
+        { description: 'Dome', sku: 'DOME-200', quantity: 2, price: 180, paid: 95 },
+        { description: 'Permit', quantity: 1, price: 25, taxable: false },
+      ],
+    };
+    expect(materialCostOnJob(job)).toBe(190);
+    expect(jobBooksNote(job)).toBe('Accounting counts part prices only until this job is completed.');
+    expect(customerReceipt(job)).toEqual({ kind: 'none', amount: null });
+  });
+
+  test('calls a partial receipt a deposit and says the books take the full bill', () => {
+    const job = {
+      status: 'scheduled',
+      amountDue: 160,
+      paidAmount: 40,
+      chargeLines: [{ description: 'Camera', sku: 'CAM-1', quantity: 1, price: 160, paid: 90 }],
+    };
+    expect(customerReceipt(job)).toEqual({ kind: 'deposit', amount: 40 });
+    expect(jobBooksNote(job)).toBe('Accounting counts the full bill because a payment is recorded.');
+  });
+
+  test('treats a receipt that covers the bill as paid in full', () => {
+    expect(customerReceipt({ status: 'invoiced', amountDue: 160, paidAmount: 160 }).kind).toBe('paid');
+    expect(customerReceipt({ status: 'paid', amountDue: 160, paidAmount: 40 }).kind).toBe('paid');
+    expect(jobBooksNote({
+      status: 'completed',
+      amountDue: 160,
+      chargeLines: [{ sku: 'CAM-1', quantity: 1, price: 160, paid: 90 }],
+    })).toBe('');
   });
 });

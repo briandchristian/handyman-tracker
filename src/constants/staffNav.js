@@ -1,4 +1,5 @@
 import { clearSectionToggles } from './sectionToggles';
+import { clearJobDrafts } from '../utils/jobDraft';
 
 /**
  * Staff sections, in the order people move through a job.
@@ -47,5 +48,6 @@ export function logoutStaff() {
   localStorage.removeItem('token');
   localStorage.removeItem('userRole');
   clearSectionToggles();
+  clearJobDrafts();
   window.location.href = '/login';
 }

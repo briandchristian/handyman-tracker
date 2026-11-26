@@ -43,20 +43,32 @@ async function savedChargeLines({ syncInventory, previousJob, nextLines, source,
   return withInventoryIds(nextLines || [], synced?.lines || []);
 }
 
+function serviceJobRequest(customer, body) {
+  const source = body && typeof body === 'object' ? body : {};
+  if (!customer?.taxExempt) return source;
+  return { ...source, taxRate: 0 };
+}
+
 function issuedNumber(customer, kind, records, field, current = '') {
   const kept = String(current || '').trim();
   if (kept) return { value: kept };
   return nextCustomerRecordNumber(customer.accountNumber, kind, storedNumbers(records, field));
 }
 
-export function registerCustomerWorkRoutes(app, { Customer, authMiddleware, adminMiddleware, syncInventory }) {
+export function registerCustomerWorkRoutes(app, {
+  Customer,
+  authMiddleware,
+  adminMiddleware,
+  syncInventory,
+  onServiceJobSaved,
+}) {
   const guard = [authMiddleware, adminMiddleware];
 
   app.post('/api/customers/:customerId/service-jobs', ...guard, async (req, res) => {
     try {
       const customer = await loadCustomer(Customer, req.params.customerId, res);
       if (!customer) return;
-      const checked = validateServiceJob(req.body || {});
+      const checked = validateServiceJob(serviceJobRequest(customer, req.body));
       if (checked.error) return res.status(400).json({ msg: checked.error });
       const assigned = issuedNumber(customer, 'job', customer.serviceJobs, 'jobNumber');
       if (assigned.error) return res.status(400).json({ msg: assigned.error });
@@ -71,6 +83,7 @@ export function registerCustomerWorkRoutes(app, { Customer, authMiddleware, admi
         userId: req.user.id,
       });
       await customer.save();
+      if (onServiceJobSaved) await onServiceJobSaved(customer, job);
       res.status(201).json(job);
     } catch (err) {
       routeError(res, err, 'Error creating service job:');
@@ -83,7 +96,7 @@ export function registerCustomerWorkRoutes(app, { Customer, authMiddleware, admi
       if (!customer) return;
       const job = customer.serviceJobs.id(req.params.jobId);
       if (!job) return res.status(404).json({ msg: 'Job not found' });
-      const checked = validateServiceJob(req.body || {});
+      const checked = validateServiceJob(serviceJobRequest(customer, req.body));
       if (checked.error) return res.status(400).json({ msg: checked.error });
       const assigned = issuedNumber(customer, 'job', customer.serviceJobs, 'jobNumber', job.jobNumber);
       if (assigned.error) return res.status(400).json({ msg: assigned.error });
@@ -98,6 +111,7 @@ export function registerCustomerWorkRoutes(app, { Customer, authMiddleware, admi
       job.set({ ...checked.value, chargeLines, parts: [], jobNumber: assigned.value });
       if (Object.prototype.hasOwnProperty.call(checked.value, 'notes')) job.markModified('notes');
       await customer.save();
+      if (onServiceJobSaved) await onServiceJobSaved(customer, job);
       res.json(job);
     } catch (err) {
       routeError(res, err, 'Error updating service job:');

@@ -24,4 +24,5 @@ export {
   normalizeStatus,
   requiresCompletionNumber,
   validateWorkOrder,
+  waitingOnPrincipal,
 } from '../../server/lib/subcontractorWorkOrders.js';

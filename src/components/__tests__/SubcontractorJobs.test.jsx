@@ -70,7 +70,7 @@ async function renderList() {
 }
 
 async function openEditorSections() {
-  for (const name of ['Reimbursable equipment', 'Brinks reconciliation']) {
+  for (const name of ['Reimbursable equipment', 'Brinks paid versus due']) {
     const nested = await screen.findByRole('button', { name });
     if (nested.getAttribute('aria-expanded') === 'false') {
       fireEvent.click(nested);
@@ -104,6 +104,8 @@ describe('SubcontractorJobs', () => {
     expect(screen.getByText('BRK-2002')).toBeInTheDocument();
     expect(screen.getByText('CL-88')).toBeInTheDocument();
     expect(screen.getAllByText('$166.00').length).toBeGreaterThan(0);
+    expect(screen.getByText('Brinks has not paid')).toBeInTheDocument();
+    expect(screen.getByText('Waiting on Brinks $130.00')).toBeInTheDocument();
     expect(screen.getByText('$32.00')).toBeInTheDocument();
     expect(screen.getByText('-$8.00')).toBeInTheDocument();
     expect(screen.getByTestId('work-order-wo2')).toHaveClass('text-green-700');
@@ -148,10 +150,10 @@ describe('SubcontractorJobs', () => {
     await userEvent.type(screen.getByLabelText(/travel pay/i), '25');
     expect(screen.getByTestId('amount-due')).toHaveTextContent('$125.00');
 
-    expect(screen.getByRole('heading', { name: /brinks reconciliation/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /brinks paid versus due/i })).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText(/paid by brinks/i), '100');
     await userEvent.type(screen.getByLabelText(/paid date/i), '2026-09-20');
-    await userEvent.type(screen.getByLabelText(/reconciliation notes/i), 'Travel cut');
+    await userEvent.type(screen.getByLabelText(/payment notes/i), 'Travel cut');
     expect(screen.getByTestId('reconcile-variance')).toHaveTextContent('-$25.00');
 
     await userEvent.click(screen.getByRole('button', { name: /save work order/i }));
@@ -246,7 +248,7 @@ describe('SubcontractorJobs', () => {
     await openEditorSections();
     expect(screen.getByLabelText(/work order/i)).toHaveValue('BRK-2002');
     expect(screen.getByLabelText(/completion/i)).toHaveValue('CL-88');
-    expect(screen.getByRole('heading', { name: /brinks reconciliation/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /brinks paid versus due/i })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /reimbursable equipment/i })).toBeInTheDocument();
 
     await userEvent.type(screen.getByLabelText(/^notes$/i), 'Done');
