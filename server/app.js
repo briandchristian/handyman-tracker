@@ -39,14 +39,35 @@ import { stockStillOwed, syncServiceJobInventory } from './lib/jobLineInventory.
 import { lineForInventoryOnJob, totalsForJobLines } from './lib/inventoryJobLine.js';
 import { purchaseOrderMoney } from './lib/purchaseOrderMoney.js';
 import { applyLandedCostToLines, landedCostShares } from './lib/landedCost.js';
-import { computeServiceJobTotals, normalizeServiceJobLines, serviceJobLines } from './lib/customerWork.js';
+import { computeServiceJobTotals, nextCustomerRecordNumber, normalizeServiceJobLines, serviceJobLines, validateBid } from './lib/customerWork.js';
+import {
+  PROJECT_STATUS_FLOW,
+  SERVICE_STATUS_FLOW,
+  SUBCONTRACTOR_STATUS_FLOW,
+  advanceStatus,
+} from './lib/jobStatus.js';
 import { reorderByIds } from '../src/utils/bidMaterialsOrder.js';
 import { inventoryItemsFromBidLines, inventoryConflictMessage } from '../src/utils/inventoryFromBid.js';
 import { mergedInventoryFields } from '../src/utils/inventoryIdentity.js';
 import { supplierPriceLookupAccount } from '../src/utils/adiIntegration.js';
 import { matchingQuickPick, normalizeQuickPick, orderQuickPicks } from '../src/utils/quickPicks.js';
 import { normalizeCostCenterCode } from './lib/costCenters.js';
-import { isKnownLaborWorkType, normalizeLaborWorkType } from './lib/laborWorkTypes.js';
+import {
+  DIRECT_LABOR_WORK_TYPES,
+  INDIRECT_LABOR_WORK_TYPES,
+  isKnownLaborWorkType,
+  normalizeLaborWorkType,
+} from './lib/laborWorkTypes.js';
+import {
+  DEFAULT_COMPANY_LABOR_RATE,
+  activityLine,
+  dayCharge,
+  projectInvoice,
+  rateForNewJob,
+  redactLaborEntry,
+  serviceJobLabor,
+  snapshotPayRate,
+} from './lib/laborPricing.js';
 import { normalizeProjectWorkType, serviceHistoryTypeFromProjectWorkType } from './lib/projectWorkTypes.js';
 import { parseRangeBound } from './lib/dateRange.js';
 import { ensureCostCenters } from './lib/seedCostCenters.js';
@@ -69,6 +90,12 @@ import {
   reconcileVariance,
   validateWorkOrder,
 } from './lib/subcontractorWorkOrders.js';
+import {
+  ordersWithReceiptPayments,
+  paymentForWorkOrder,
+  validateBrinksReceipt,
+  brinksDepositVariance,
+} from './lib/brinksReceipts.js';
 import { registerCustomerWorkRoutes } from './lib/customerWorkRoutes.js';
 import { normalizeCustomerKind, registerCustomerPeopleRoutes } from './lib/customerPeople.js';
 
@@ -329,6 +356,7 @@ const customerSchema = new mongoose.Schema({
   },
   // A church or school is billed with no sales tax, even when a rate is sent.
   taxExempt: { type: Boolean, default: false },
+  createdAt: { type: Date, default: Date.now },
   people: [{
     name: String,
     role: { type: String, default: '' },
@@ -353,6 +381,10 @@ const customerSchema = new mongoose.Schema({
     },
     bidAmount: Number,
     billAmount: Number,
+    /** Customer labor rate for this project. Null until labor is priced from the time log. */
+    customerLaborRate: { type: Number, default: null },
+    /** True after hours or the customer labor rate are edited. The saved bill stays until then. */
+    laborPriced: { type: Boolean, default: false },
     taxRate: { type: Number, default: 0 },
     paidToDate: { type: Number, default: 0 },
     status: { type: String, enum: ['Pending', 'Bidded', 'Scheduled', 'Completed', 'Billed'] },
@@ -424,7 +456,7 @@ const customerSchema = new mongoose.Schema({
     travelPay: { type: Number, default: 0 },
     laborPay: { type: Number, default: 0 },
     linesTotal: { type: Number, default: 0 },
-    taxRate: { type: Number, default: 0 },
+    taxRate: { type: Number, default: null },
     tax: { type: Number, default: 0 },
     amountDue: { type: Number, default: 0 },
     chargeLines: [{
@@ -454,7 +486,7 @@ const customerSchema = new mongoose.Schema({
     bidId: { type: String, default: '' },
     createdAt: { type: Date, default: Date.now },
   }],
-  // Quotes. Revisions and declined bids stay here, off the job list.
+  // Quotes. The public Request a Bid page creates one of these. Revisions and declined bids stay here, off the job list.
   bids: [{
     name: String,
     quoteNumber: { type: String, default: '', trim: true },
@@ -466,6 +498,8 @@ const customerSchema = new mongoose.Schema({
     },
     quotedAmount: { type: Number, default: 0 },
     linesTotal: { type: Number, default: 0 },
+    estimatedHours: { type: Number, default: 0 },
+    hourlyRate: { type: Number, default: 0 },
     lines: [{
       description: String,
       quantity: Number,
@@ -492,7 +526,7 @@ const userSchema = new mongoose.Schema({
   email: { type: String, required: true, unique: true },
   role: {
     type: String,
-    enum: ['pending', 'admin', 'super-admin', 'customer'],
+    enum: ['pending', 'admin', 'super-admin', 'staff', 'customer'],
     default: 'pending'
   },
   status: {
@@ -530,6 +564,26 @@ const bidAlertSentSchema = new mongoose.Schema({
   projectDescription: String,
 });
 const BidAlertSent = mongoose.model('BidAlertSent', bidAlertSentSchema);
+
+const COMPANY_LABOR_KEY = 'company-labor';
+const companyLaborSettingsSchema = new mongoose.Schema({
+  key: { type: String, required: true, unique: true, default: COMPANY_LABOR_KEY },
+  customerLaborRate: { type: Number, default: 120 },
+});
+const CompanyLaborSettings = mongoose.model('CompanyLaborSettings', companyLaborSettingsSchema);
+
+const activitySchema = new mongoose.Schema({
+  at: { type: Date, default: Date.now },
+  userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+  username: { type: String, default: '' },
+  action: { type: String, default: '' },
+  entityType: { type: String, default: '' },
+  entityId: { type: String, default: '' },
+  summary: { type: String, default: '' },
+  customerId: { type: mongoose.Schema.Types.ObjectId, ref: 'Customer' },
+  projectId: { type: mongoose.Schema.Types.ObjectId },
+});
+const Activity = mongoose.model('Activity', activitySchema);
 
 async function loadBidAlertRecipients() {
   const settings = await BidAlertSettings.findOne({ key: BID_ALERT_SETTINGS_KEY }).lean();
@@ -891,7 +945,7 @@ const laborEntrySchema = new mongoose.Schema({
   hourlyCost: { type: Number, required: true },
   workType: {
     type: String,
-    enum: ['install', 'service', 'consult', 'bidding', 'warranty', 'admin'],
+    enum: ['install', 'service', 'consult', 'bidding', 'warranty', 'admin', 'misc'],
     required: true,
   },
   customerId: { type: mongoose.Schema.Types.ObjectId, ref: 'Customer' },
@@ -927,6 +981,7 @@ const subcontractorWorkOrderSchema = new mongoose.Schema({
   completedDate: Date,
   hoursWorked: { type: Number, default: 0 },
   hourlyRate: { type: Number, default: 0 },
+  laborCostRate: { type: Number },
   travelPay: { type: Number, default: 0 },
   laborPay: { type: Number, default: 0 },
   equipmentLines: [{
@@ -950,6 +1005,27 @@ const subcontractorWorkOrderSchema = new mongoose.Schema({
   updatedAt: { type: Date, default: Date.now },
 });
 const SubcontractorWorkOrder = mongoose.model('SubcontractorWorkOrder', subcontractorWorkOrderSchema);
+
+/**
+ * One payment Brinks says it sent. The date is the date on the receipt.
+ * Allocations split that bulk amount across work orders.
+ */
+const brinksReceiptSchema = new mongoose.Schema({
+  receiptDate: { type: Date, required: true },
+  reference: { type: String, default: '' },
+  note: { type: String, default: '' },
+  amount: { type: Number, required: true },
+  complete: { type: Boolean, default: false },
+  variance: { type: Number, default: 0 },
+  allocations: [{
+    workOrderId: { type: mongoose.Schema.Types.ObjectId, ref: 'SubcontractorWorkOrder', required: true },
+    amount: { type: Number, required: true },
+  }],
+  createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+  createdAt: { type: Date, default: Date.now },
+  updatedAt: { type: Date, default: Date.now },
+});
+const BrinksReceipt = mongoose.model('BrinksReceipt', brinksReceiptSchema);
 
 async function assertJobRef(customerId, projectId) {
   if (!customerId && !projectId) return { customerId: undefined, projectId: undefined };
@@ -1032,13 +1108,94 @@ const authMiddleware = async (req, res, next) => {
   }
 };
 
-// Middleware for admin-only routes
+// Middleware for admin-only routes (users, books, company rate, pay rates)
 const adminMiddleware = (req, res, next) => {
   if (req.user.role !== 'admin' && req.user.role !== 'super-admin') {
     return res.status(403).json({ msg: 'Access denied. Admin privileges required.' });
   }
   next();
 };
+
+// Staff can work the job. Admins can too. Customers cannot.
+const staffMiddleware = (req, res, next) => {
+  const role = req.user.role;
+  if (role !== 'staff' && role !== 'admin' && role !== 'super-admin') {
+    return res.status(403).json({ msg: 'Access denied.' });
+  }
+  next();
+};
+
+function isAdminRole(role) {
+  return role === 'admin' || role === 'super-admin';
+}
+
+async function loadCompanyLaborRate() {
+  const settings = await CompanyLaborSettings.findOne({ key: COMPANY_LABOR_KEY }).lean();
+  const rate = Number(settings?.customerLaborRate);
+  if (!Number.isFinite(rate) || rate < 0) return DEFAULT_COMPANY_LABOR_RATE;
+  return rate;
+}
+
+async function recordActivity(req, { action, entityType, entityId, detail, customerId, projectId }) {
+  const summary = activityLine({ username: req.user?.username, action, detail });
+  await Activity.create({
+    userId: req.user?.id,
+    username: req.user?.username || '',
+    action: action || '',
+    entityType: entityType || '',
+    entityId: entityId ? String(entityId) : '',
+    summary,
+    customerId: customerId || undefined,
+    projectId: projectId || undefined,
+  });
+  return summary;
+}
+
+async function syncPricedJob(customerId, projectId) {
+  if (!customerId || !projectId) return;
+  const customer = await Customer.findById(customerId);
+  if (!customer) return;
+  const entries = await LaborEntry.find({ customerId: customer._id, projectId }).lean();
+  const serviceJob = customer.serviceJobs.id(projectId);
+  if (serviceJob) {
+    if (!entries.length) return;
+    const labor = serviceJobLabor(serviceJob, entries);
+    const totals = computeServiceJobTotals({
+      hoursWorked: labor.hoursWorked,
+      hourlyRate: serviceJob.hourlyRate,
+      travelPay: serviceJob.travelPay,
+      chargeLines: serviceJob.chargeLines,
+      parts: serviceJob.parts,
+      taxRate: serviceJob.taxRate,
+    });
+    serviceJob.hoursWorked = labor.hoursWorked;
+    serviceJob.laborPay = totals.laborPay;
+    serviceJob.travelPay = totals.travelPay;
+    serviceJob.linesTotal = totals.linesTotal;
+    serviceJob.tax = totals.tax;
+    serviceJob.amountDue = totals.amountDue;
+    await customer.save();
+    return;
+  }
+  const project = customer.projects.id(projectId);
+  if (!project) return;
+  if (project.customerLaborRate == null) {
+    project.customerLaborRate = await loadCompanyLaborRate();
+  }
+  project.laborPriced = true;
+  project.billAmount = projectInvoice({
+    billAmount: project.billAmount,
+    materials: project.materials,
+    entries,
+    customerLaborRate: project.customerLaborRate,
+    laborPriced: true,
+  });
+  await customer.save();
+}
+
+function laborViewer(req) {
+  return { id: req.user.id, role: req.user.role };
+}
 
 // Middleware for super-admin-only routes
 const superAdminMiddleware = (req, res, next) => {
@@ -1213,7 +1370,8 @@ app.post('/api/login', async (req, res) => {
         id: user._id,
         username: user.username,
         email: user.email,
-        role: user.role
+        role: user.role,
+        laborRate: user.laborRate || 0,
       }
     };
     if (user.role === 'customer' && user.customerId) {
@@ -1225,6 +1383,69 @@ app.post('/api/login', async (req, res) => {
     const clientIp = getClientIp(req);
     console.error(`[${timestamp}] ❌ LOGIN ERROR - IP: ${clientIp} - Error:`, err.message);
     res.status(500).json({ msg: 'Server error during login' });
+  }
+});
+
+app.get('/api/me', authMiddleware, async (req, res) => {
+  try {
+    const user = await User.findById(req.user.id).select('username email role laborRate');
+    if (!user) return res.status(404).json({ msg: 'User not found' });
+    res.json({
+      id: user._id,
+      username: user.username,
+      email: user.email,
+      role: user.role,
+      laborRate: user.laborRate || 0,
+    });
+  } catch (err) {
+    console.error('Error loading current user:', err);
+    res.status(500).json({ msg: 'Server error', error: err.message });
+  }
+});
+
+app.get('/api/settings/company-labor', authMiddleware, staffMiddleware, async (req, res) => {
+  try {
+    const customerLaborRate = await loadCompanyLaborRate();
+    res.json({ customerLaborRate });
+  } catch (err) {
+    console.error('Error loading company labor rate:', err);
+    res.status(500).json({ msg: 'Server error', error: err.message });
+  }
+});
+
+app.put('/api/settings/company-labor', authMiddleware, adminMiddleware, async (req, res) => {
+  try {
+    const customerLaborRate = Number(req.body?.customerLaborRate);
+    if (!Number.isFinite(customerLaborRate) || customerLaborRate < 0) {
+      return res.status(400).json({ msg: 'customerLaborRate must be a non-negative number' });
+    }
+    const settings = await CompanyLaborSettings.findOneAndUpdate(
+      { key: COMPANY_LABOR_KEY },
+      { key: COMPANY_LABOR_KEY, customerLaborRate },
+      { upsert: true, new: true },
+    );
+    await recordActivity(req, {
+      action: 'set the company labor rate to',
+      entityType: 'company-labor',
+      entityId: settings._id,
+      detail: `$${customerLaborRate}`,
+    });
+    res.json({ customerLaborRate: settings.customerLaborRate });
+  } catch (err) {
+    console.error('Error saving company labor rate:', err);
+    res.status(500).json({ msg: 'Server error', error: err.message });
+  }
+});
+
+app.get('/api/activity', authMiddleware, staffMiddleware, async (req, res) => {
+  try {
+    const filter = {};
+    if (req.query.customerId) filter.customerId = req.query.customerId;
+    const rows = await Activity.find(filter).sort({ at: -1 }).limit(200).lean();
+    res.json(rows);
+  } catch (err) {
+    console.error('Error listing activity:', err);
+    res.status(500).json({ msg: 'Server error', error: err.message });
   }
 });
 
@@ -1315,7 +1536,7 @@ app.post('/api/customer-bid', async (req, res) => {
     }
 
     if (!projectName || !projectDescription) {
-      return res.status(400).json({ msg: 'Project name and description are required' });
+      return res.status(400).json({ msg: 'Bid name and description are required' });
     }
 
     // Email validation
@@ -1327,43 +1548,64 @@ app.post('/api/customer-bid', async (req, res) => {
     // Check if customer already exists by email
     let customer = await Customer.findOne({ email });
 
+    const siteAddress = String(address ?? '').trim();
+    async function ensureAccountNumber(record) {
+      if (normalizeNumber(record.accountNumber)) return;
+      const existing = await Customer.find({}).select('accountNumber').lean();
+      record.accountNumber = nextAccountNumber(collectAccountNumbers(existing));
+    }
+    function addBid(record) {
+      const assigned = nextCustomerRecordNumber(
+        record.accountNumber,
+        'bid',
+        (record.bids || []).map((bid) => bid.quoteNumber)
+      );
+      if (assigned.error) {
+        const error = new Error(assigned.error);
+        error.statusCode = 400;
+        throw error;
+      }
+      const checked = validateBid({
+        name: String(projectName).trim(),
+        description: String(projectDescription).trim(),
+        status: 'draft',
+      });
+      if (checked.error) {
+        const error = new Error(checked.error);
+        error.statusCode = 400;
+        throw error;
+      }
+      record.bids.push({ ...checked.value, quoteNumber: assigned.value });
+    }
+
     let status = 201;
     let payload;
     if (customer) {
-      // Customer exists, add new project to existing customer.
-      // A later bid does not change how the customer was first obtained.
+      // A later request adds a bid and does not change how the customer was first obtained.
       customer.heroBidUnread = true;
-      customer.projects.push({
-        name: projectName,
-        description: projectDescription,
-        status: 'Pending',
-        createdAt: new Date()
-      });
+      await ensureAccountNumber(customer);
+      addBid(customer);
       await customer.save();
       status = 200;
       payload = {
-        msg: 'Bid request submitted successfully! We found your existing account and added this project to it.',
+        msg: 'Bid request submitted successfully! We found your existing account and added this bid to it.',
         customer: {
           name: customer.name,
           email: customer.email
         }
       };
     } else {
-      // Create new customer with the project
       const newCustomer = new Customer({
         name,
         email,
         phone,
-        address: address || '',
+        address: siteAddress,
         obtainedVia: 'hero-bid',
         heroBidUnread: true,
-        projects: [{
-          name: projectName,
-          description: projectDescription,
-          status: 'Pending',
-          createdAt: new Date()
-        }]
+        projects: [],
       });
+      await ensureAccountNumber(newCustomer);
+      addBid(newCustomer);
       await newCustomer.save();
       payload = {
         msg: 'Bid request submitted successfully! We will contact you soon.',
@@ -1583,12 +1825,12 @@ app.get('/api/admin/users/pending', authMiddleware, adminMiddleware, async (req,
 // Approve user (admin only)
 app.put('/api/admin/users/:id/approve', authMiddleware, adminMiddleware, async (req, res) => {
   try {
-    const { role } = req.body; // 'admin' to approve as admin, or omit/undefined to approve with current role
+    const { role } = req.body;
     const userId = req.params.id;
 
-    // Role is optional - if provided, must be 'admin'
-    if (role && role !== 'admin') {
-      return res.status(400).json({ msg: 'Invalid role. Must be "admin" if provided.' });
+    // Omitted role stays admin so existing approvals do not change. Staff is the limited role.
+    if (role && role !== 'admin' && role !== 'staff') {
+      return res.status(400).json({ msg: 'Invalid role. Must be "admin" or "staff".' });
     }
 
     const user = await User.findById(userId);
@@ -1601,9 +1843,7 @@ app.put('/api/admin/users/:id/approve', authMiddleware, adminMiddleware, async (
     }
 
     user.status = 'approved';
-    // Approved users become admins (per ADMIN_APPROVAL_SYSTEM.md: "Approve: User becomes an admin and can log in")
-    // The role parameter is for future extensibility, but currently all approved users become admins
-    user.role = 'admin';
+    user.role = role === 'staff' ? 'staff' : 'admin';
     user.approvedBy = req.user.id;
     user.approvedAt = new Date();
     await user.save();
@@ -1714,6 +1954,37 @@ app.put('/api/admin/users/:id/promote', authMiddleware, superAdminMiddleware, as
   }
 });
 
+// Pay rate is what the company owes this person. Admins set it. Old time entries keep their own copy.
+app.put('/api/admin/users/:id/labor-rate', authMiddleware, adminMiddleware, async (req, res) => {
+  try {
+    const rate = Number(req.body?.laborRate);
+    if (!Number.isFinite(rate) || rate < 0) {
+      return res.status(400).json({ msg: 'laborRate must be a non-negative number' });
+    }
+    const user = await User.findById(req.params.id);
+    if (!user) return res.status(404).json({ msg: 'User not found' });
+    if (user.role === 'customer') {
+      return res.status(400).json({ msg: 'Customers do not have a pay rate.' });
+    }
+    user.laborRate = rate;
+    await user.save();
+    await recordActivity(req, {
+      action: 'set the pay rate for',
+      entityType: 'user',
+      entityId: user._id,
+      detail: user.username,
+    });
+    res.json({
+      id: user._id,
+      username: user.username,
+      laborRate: user.laborRate,
+    });
+  } catch (err) {
+    console.error('Error updating pay rate:', err);
+    res.status(500).json({ msg: 'Server error', error: err.message });
+  }
+});
+
 // Reset user password (admin only)
 app.put('/api/admin/users/:id/password', authMiddleware, adminMiddleware, async (req, res) => {
   try {
@@ -1744,7 +2015,7 @@ app.put('/api/admin/users/:id/password', authMiddleware, adminMiddleware, async 
 });
 
 // Customer Routes (admin only; customers use GET/PUT /api/customer/me)
-app.get('/api/customers', authMiddleware, adminMiddleware, async (req, res) => {
+app.get('/api/customers', authMiddleware, staffMiddleware, async (req, res) => {
   try {
     await ensureJobIdentity(Customer);
     const customers = await Customer.find();
@@ -1755,7 +2026,7 @@ app.get('/api/customers', authMiddleware, adminMiddleware, async (req, res) => {
   }
 });
 
-app.get('/api/customers/:id', authMiddleware, adminMiddleware, async (req, res) => {
+app.get('/api/customers/:id', authMiddleware, staffMiddleware, async (req, res) => {
   try {
     const customerId = req.params.id.trim();
     
@@ -1817,7 +2088,7 @@ app.get('/api/customers/:id', authMiddleware, adminMiddleware, async (req, res) 
 });
 
 // Staff opened the "New Customer Bid!" link. Hide that notice. Keep obtainedVia.
-app.put('/api/customers/:id/hero-bid-notice', authMiddleware, adminMiddleware, async (req, res) => {
+app.put('/api/customers/:id/hero-bid-notice', authMiddleware, staffMiddleware, async (req, res) => {
   try {
     const customerId = String(req.params.id || '').trim();
     if (!mongoose.Types.ObjectId.isValid(customerId)) {
@@ -1834,7 +2105,7 @@ app.put('/api/customers/:id/hero-bid-notice', authMiddleware, adminMiddleware, a
   }
 });
 
-app.post('/api/customers', authMiddleware, adminMiddleware, async (req, res) => {
+app.post('/api/customers', authMiddleware, staffMiddleware, async (req, res) => {
   try {
     const customerData = { ...req.body };
     // Ensure projects array is initialized
@@ -1873,7 +2144,7 @@ app.post('/api/customers', authMiddleware, adminMiddleware, async (req, res) => 
   }
 });
 
-app.put('/api/customers/:id', authMiddleware, adminMiddleware, async (req, res) => {
+app.put('/api/customers/:id', authMiddleware, staffMiddleware, async (req, res) => {
   try {
     const customer = await Customer.findById(req.params.id);
     if (!customer) {
@@ -1915,13 +2186,13 @@ app.put('/api/customers/:id', authMiddleware, adminMiddleware, async (req, res) 
   }
 });
 
-app.delete('/api/customers/:id', authMiddleware, adminMiddleware, async (req, res) => {
+app.delete('/api/customers/:id', authMiddleware, staffMiddleware, async (req, res) => {
   await Customer.findByIdAndDelete(req.params.id);
   res.json({ msg: 'Customer deleted' });
 });
 
 // Project Routes (nested under customer, admin only)
-app.post('/api/customers/:customerId/projects', authMiddleware, adminMiddleware, async (req, res) => {
+app.post('/api/customers/:customerId/projects', authMiddleware, staffMiddleware, async (req, res) => {
   try {
     const customer = await Customer.findById(req.params.customerId);
     if (!customer) {
@@ -1947,7 +2218,7 @@ app.post('/api/customers/:customerId/projects', authMiddleware, adminMiddleware,
   }
 });
 
-app.delete('/api/customers/:customerId/projects/:projectId', authMiddleware, adminMiddleware, async (req, res) => {
+app.delete('/api/customers/:customerId/projects/:projectId', authMiddleware, staffMiddleware, async (req, res) => {
   try {
     const customer = await Customer.findById(req.params.customerId);
     if (!customer) {
@@ -1966,7 +2237,7 @@ app.delete('/api/customers/:customerId/projects/:projectId', authMiddleware, adm
   }
 });
 
-app.put('/api/customers/:customerId/projects/:projectId', authMiddleware, adminMiddleware, async (req, res) => {
+app.put('/api/customers/:customerId/projects/:projectId', authMiddleware, staffMiddleware, async (req, res) => {
   try {
     const customer = await Customer.findById(req.params.customerId);
     if (!customer) {
@@ -1991,6 +2262,36 @@ app.put('/api/customers/:customerId/projects/:projectId', authMiddleware, adminM
         project.jobNumber = nextJob;
       }
     }
+    if (req.body?.customerLaborRate != null && req.body.customerLaborRate !== '') {
+      const rate = Number(req.body.customerLaborRate);
+      if (!Number.isFinite(rate) || rate < 0) {
+        return res.status(400).json({ msg: 'customerLaborRate must be a non-negative number' });
+      }
+      const previous = Number(project.customerLaborRate);
+      project.customerLaborRate = rate;
+      project.laborPriced = true;
+      const entries = await LaborEntry.find({
+        customerId: customer._id,
+        projectId: project._id,
+      }).lean();
+      project.billAmount = projectInvoice({
+        billAmount: project.billAmount,
+        materials: project.materials,
+        entries,
+        customerLaborRate: rate,
+        laborPriced: true,
+      });
+      if (previous !== rate) {
+        await recordActivity(req, {
+          action: 'changed the customer labor rate',
+          entityType: 'project',
+          entityId: project._id,
+          detail: `from $${Number.isFinite(previous) ? previous : 0} to $${rate} on ${project.name || 'a project'}`,
+          customerId: customer._id,
+          projectId: project._id,
+        });
+      }
+    }
     if (equipmentCategories && typeof equipmentCategories === 'object') {
       const ec = equipmentCategories;
       if (!project.equipmentCategories) {
@@ -2010,7 +2311,7 @@ app.put('/api/customers/:customerId/projects/:projectId', authMiddleware, adminM
   }
 });
 
-app.put('/api/customers/:customerId/projects/:projectId/bid', authMiddleware, adminMiddleware, async (req, res) => {
+app.put('/api/customers/:customerId/projects/:projectId/bid', authMiddleware, staffMiddleware, async (req, res) => {
   try {
     const customer = await Customer.findById(req.params.customerId);
     if (!customer) {
@@ -2021,7 +2322,7 @@ app.put('/api/customers/:customerId/projects/:projectId/bid', authMiddleware, ad
       return res.status(404).json({ msg: 'Project not found' });
     }
     project.bidAmount = req.body.bidAmount;
-    project.status = 'Bidded';
+    project.status = advanceStatus(project.status, 'Bidded', PROJECT_STATUS_FLOW);
     await customer.save();
     res.json(project);
   } catch (err) {
@@ -2030,7 +2331,7 @@ app.put('/api/customers/:customerId/projects/:projectId/bid', authMiddleware, ad
   }
 });
 
-app.put('/api/customers/:customerId/projects/:projectId/bill', authMiddleware, adminMiddleware, async (req, res) => {
+app.put('/api/customers/:customerId/projects/:projectId/bill', authMiddleware, staffMiddleware, async (req, res) => {
   try {
     const customer = await Customer.findById(req.params.customerId);
     if (!customer) {
@@ -2041,7 +2342,7 @@ app.put('/api/customers/:customerId/projects/:projectId/bill', authMiddleware, a
       return res.status(404).json({ msg: 'Project not found' });
     }
     project.billAmount = req.body.billAmount;
-    project.status = 'Billed';
+    project.status = advanceStatus(project.status, 'Billed', PROJECT_STATUS_FLOW);
     await customer.save();
     res.json(project);
   } catch (err) {
@@ -2050,7 +2351,7 @@ app.put('/api/customers/:customerId/projects/:projectId/bill', authMiddleware, a
   }
 });
 
-app.put('/api/customers/:customerId/projects/:projectId/paid', authMiddleware, adminMiddleware, async (req, res) => {
+app.put('/api/customers/:customerId/projects/:projectId/paid', authMiddleware, staffMiddleware, async (req, res) => {
   try {
     const customer = await Customer.findById(req.params.customerId);
     if (!customer) {
@@ -2075,7 +2376,7 @@ app.put('/api/customers/:customerId/projects/:projectId/paid', authMiddleware, a
   }
 });
 
-app.put('/api/customers/:customerId/projects/:projectId/tax-rate', authMiddleware, adminMiddleware, async (req, res) => {
+app.put('/api/customers/:customerId/projects/:projectId/tax-rate', authMiddleware, staffMiddleware, async (req, res) => {
   try {
     const customer = await Customer.findById(req.params.customerId);
     if (!customer) {
@@ -2100,7 +2401,7 @@ app.put('/api/customers/:customerId/projects/:projectId/tax-rate', authMiddlewar
   }
 });
 
-app.put('/api/customers/:customerId/projects/:projectId/schedule', authMiddleware, adminMiddleware, async (req, res) => {
+app.put('/api/customers/:customerId/projects/:projectId/schedule', authMiddleware, staffMiddleware, async (req, res) => {
   try {
     const customer = await Customer.findById(req.params.customerId);
     if (!customer) {
@@ -2111,7 +2412,7 @@ app.put('/api/customers/:customerId/projects/:projectId/schedule', authMiddlewar
       return res.status(404).json({ msg: 'Project not found' });
     }
     project.scheduleDate = req.body.scheduleDate;
-    project.status = 'Scheduled';
+    project.status = advanceStatus(project.status, 'Scheduled', PROJECT_STATUS_FLOW);
     await customer.save();
     res.json(project);
   } catch (err) {
@@ -2120,7 +2421,7 @@ app.put('/api/customers/:customerId/projects/:projectId/schedule', authMiddlewar
   }
 });
 
-app.put('/api/customers/:customerId/projects/:projectId/complete', authMiddleware, adminMiddleware, async (req, res) => {
+app.put('/api/customers/:customerId/projects/:projectId/complete', authMiddleware, staffMiddleware, async (req, res) => {
   try {
     console.log('Marking project as complete - Customer ID:', req.params.customerId, 'Project ID:', req.params.projectId);
     
@@ -2142,10 +2443,16 @@ app.put('/api/customers/:customerId/projects/:projectId/complete', authMiddlewar
       });
     }
     
-    const completedAt = new Date();
-    project.status = 'Completed';
+    const completedAt = project.completedAt || new Date();
+    const alreadyCompleted = Boolean(project.completedAt);
+    project.status = advanceStatus(project.status, 'Completed', PROJECT_STATUS_FLOW);
     project.completedAt = completedAt;
     await customer.save();
+
+    if (alreadyCompleted) {
+      res.json(project);
+      return;
+    }
 
     const historyEntry = new ServiceHistory({
       customerId: customer._id,
@@ -2171,7 +2478,7 @@ app.put('/api/customers/:customerId/projects/:projectId/complete', authMiddlewar
 });
 
 // Installation and Service History (Phase 1 & 2)
-app.get('/api/customers/:customerId/history', authMiddleware, adminMiddleware, async (req, res) => {
+app.get('/api/customers/:customerId/history', authMiddleware, staffMiddleware, async (req, res) => {
   try {
     const list = await ServiceHistory.find({ customerId: req.params.customerId })
       .sort({ completedAt: -1 })
@@ -2184,7 +2491,7 @@ app.get('/api/customers/:customerId/history', authMiddleware, adminMiddleware, a
 });
 
 // Export route must be defined before the general list route so /export is matched first
-app.get('/api/installation-history/export', authMiddleware, adminMiddleware, async (req, res) => {
+app.get('/api/installation-history/export', authMiddleware, staffMiddleware, async (req, res) => {
   try {
     const idStrs = req.query.ids ? req.query.ids.split(',').map(id => id.trim()).filter(Boolean) : null;
     const objectIds = idStrs && idStrs.length > 0
@@ -2220,7 +2527,7 @@ app.get('/api/installation-history/export', authMiddleware, adminMiddleware, asy
   }
 });
 
-app.get('/api/installation-history', authMiddleware, adminMiddleware, async (req, res) => {
+app.get('/api/installation-history', authMiddleware, staffMiddleware, async (req, res) => {
   try {
     let query = {};
     if (req.query.customerId) {
@@ -2238,7 +2545,7 @@ app.get('/api/installation-history', authMiddleware, adminMiddleware, async (req
   }
 });
 
-app.put('/api/installation-history/:id', authMiddleware, adminMiddleware, async (req, res) => {
+app.put('/api/installation-history/:id', authMiddleware, staffMiddleware, async (req, res) => {
   try {
     const entry = await ServiceHistory.findById(req.params.id);
     if (!entry) return res.status(404).json({ msg: 'History entry not found' });
@@ -2278,7 +2585,7 @@ app.put('/api/installation-history/:id', authMiddleware, adminMiddleware, async 
   }
 });
 
-app.post('/api/customers/:customerId/projects/:projectId/materials', authMiddleware, adminMiddleware, async (req, res) => {
+app.post('/api/customers/:customerId/projects/:projectId/materials', authMiddleware, staffMiddleware, async (req, res) => {
   try {
     const customer = await Customer.findById(req.params.customerId);
     if (!customer) {
@@ -2332,7 +2639,7 @@ app.post('/api/customers/:customerId/projects/:projectId/materials', authMiddlew
   }
 });
 
-app.put('/api/customers/:customerId/projects/:projectId/materials/:materialId', authMiddleware, adminMiddleware, async (req, res) => {
+app.put('/api/customers/:customerId/projects/:projectId/materials/:materialId', authMiddleware, staffMiddleware, async (req, res) => {
   try {
     const customer = await Customer.findById(req.params.customerId);
     if (!customer) {
@@ -2381,7 +2688,7 @@ app.put('/api/customers/:customerId/projects/:projectId/materials/:materialId', 
   }
 });
 
-app.delete('/api/customers/:customerId/projects/:projectId/materials/:materialId', authMiddleware, adminMiddleware, async (req, res) => {
+app.delete('/api/customers/:customerId/projects/:projectId/materials/:materialId', authMiddleware, staffMiddleware, async (req, res) => {
   try {
     const customer = await Customer.findById(req.params.customerId);
     if (!customer) {
@@ -2439,7 +2746,7 @@ function findCustomerProject(customer, projectId) {
   return { customer, project };
 }
 
-app.post('/api/customers/:customerId/projects/:projectId/bid-materials', authMiddleware, adminMiddleware, async (req, res) => {
+app.post('/api/customers/:customerId/projects/:projectId/bid-materials', authMiddleware, staffMiddleware, async (req, res) => {
   try {
     const customer = await Customer.findById(req.params.customerId);
     const found = findCustomerProject(customer, req.params.projectId);
@@ -2466,7 +2773,7 @@ app.post('/api/customers/:customerId/projects/:projectId/bid-materials', authMid
   }
 });
 
-app.post('/api/customers/:customerId/projects/:projectId/bid-materials/copy-to-job', authMiddleware, adminMiddleware, async (req, res) => {
+app.post('/api/customers/:customerId/projects/:projectId/bid-materials/copy-to-job', authMiddleware, staffMiddleware, async (req, res) => {
   try {
     const customer = await Customer.findById(req.params.customerId);
     const found = findCustomerProject(customer, req.params.projectId);
@@ -2491,7 +2798,7 @@ app.post('/api/customers/:customerId/projects/:projectId/bid-materials/copy-to-j
   }
 });
 
-app.post('/api/customers/:customerId/projects/:projectId/bid-materials/reorder', authMiddleware, adminMiddleware, async (req, res) => {
+app.post('/api/customers/:customerId/projects/:projectId/bid-materials/reorder', authMiddleware, staffMiddleware, async (req, res) => {
   try {
     const customer = await Customer.findById(req.params.customerId);
     const found = findCustomerProject(customer, req.params.projectId);
@@ -2514,7 +2821,7 @@ app.post('/api/customers/:customerId/projects/:projectId/bid-materials/reorder',
   }
 });
 
-app.post('/api/customers/:customerId/projects/:projectId/bid-materials/send-to-inventory', authMiddleware, adminMiddleware, async (req, res) => {
+app.post('/api/customers/:customerId/projects/:projectId/bid-materials/send-to-inventory', authMiddleware, staffMiddleware, async (req, res) => {
   try {
     const customer = await Customer.findById(req.params.customerId);
     const found = findCustomerProject(customer, req.params.projectId);
@@ -2568,7 +2875,7 @@ app.post('/api/customers/:customerId/projects/:projectId/bid-materials/send-to-i
   }
 });
 
-app.put('/api/customers/:customerId/projects/:projectId/bid-materials/:bidMaterialId', authMiddleware, adminMiddleware, async (req, res) => {
+app.put('/api/customers/:customerId/projects/:projectId/bid-materials/:bidMaterialId', authMiddleware, staffMiddleware, async (req, res) => {
   try {
     const customer = await Customer.findById(req.params.customerId);
     const found = findCustomerProject(customer, req.params.projectId);
@@ -2607,7 +2914,7 @@ app.put('/api/customers/:customerId/projects/:projectId/bid-materials/:bidMateri
   }
 });
 
-app.delete('/api/customers/:customerId/projects/:projectId/bid-materials/:bidMaterialId', authMiddleware, adminMiddleware, async (req, res) => {
+app.delete('/api/customers/:customerId/projects/:projectId/bid-materials/:bidMaterialId', authMiddleware, staffMiddleware, async (req, res) => {
   try {
     const customer = await Customer.findById(req.params.customerId);
     const found = findCustomerProject(customer, req.params.projectId);
@@ -2623,7 +2930,7 @@ app.delete('/api/customers/:customerId/projects/:projectId/bid-materials/:bidMat
   }
 });
 
-app.post('/api/customers/:customerId/projects/:projectId/payments', authMiddleware, adminMiddleware, async (req, res) => {
+app.post('/api/customers/:customerId/projects/:projectId/payments', authMiddleware, staffMiddleware, async (req, res) => {
   try {
     const customer = await Customer.findById(req.params.customerId);
     if (!customer) {
@@ -2656,7 +2963,7 @@ app.post('/api/customers/:customerId/projects/:projectId/payments', authMiddlewa
   }
 });
 
-app.post('/api/customers/:customerId/projects/:projectId/notes', authMiddleware, adminMiddleware, async (req, res) => {
+app.post('/api/customers/:customerId/projects/:projectId/notes', authMiddleware, staffMiddleware, async (req, res) => {
   try {
     const { customerId, projectId } = req.params;
     if (!mongoose.Types.ObjectId.isValid(customerId)) {
@@ -2683,7 +2990,7 @@ app.post('/api/customers/:customerId/projects/:projectId/notes', authMiddleware,
   }
 });
 
-app.put('/api/customers/:customerId/projects/:projectId/notes/:noteId', authMiddleware, adminMiddleware, async (req, res) => {
+app.put('/api/customers/:customerId/projects/:projectId/notes/:noteId', authMiddleware, staffMiddleware, async (req, res) => {
   try {
     const { customerId, projectId, noteId } = req.params;
     if (!mongoose.Types.ObjectId.isValid(customerId)) {
@@ -2719,7 +3026,7 @@ app.put('/api/customers/:customerId/projects/:projectId/notes/:noteId', authMidd
   }
 });
 
-app.delete('/api/customers/:customerId/projects/:projectId/notes/:noteId', authMiddleware, adminMiddleware, async (req, res) => {
+app.delete('/api/customers/:customerId/projects/:projectId/notes/:noteId', authMiddleware, staffMiddleware, async (req, res) => {
   try {
     const { customerId, projectId, noteId } = req.params;
     if (!mongoose.Types.ObjectId.isValid(customerId)) {
@@ -3232,6 +3539,13 @@ app.post('/api/purchase-orders', authMiddleware, async (req, res) => {
       lastOrderDate: po.orderDate,
       $inc: { totalSpent: po.total }
     });
+
+    await recordActivity(req, {
+      action: 'added',
+      entityType: 'purchase-order',
+      entityId: po._id,
+      detail: `purchase order ${po.poNumber}`,
+    });
     
     res.status(201).json(po);
   } catch (err) {
@@ -3263,6 +3577,13 @@ app.put('/api/purchase-orders/:id', authMiddleware, async (req, res) => {
       patch,
       { new: true }
     ).populate('supplier', 'name');
+
+    await recordActivity(req, {
+      action: 'updated',
+      entityType: 'purchase-order',
+      entityId: po._id,
+      detail: `purchase order ${po.poNumber || existing.poNumber}`,
+    });
 
     if (existing.supplier) {
       let spendDelta = 0;
@@ -3328,6 +3649,12 @@ app.post('/api/purchase-orders/:id/receive', authMiddleware, async (req, res) =>
     po.status = 'Received';
     po.receivedDate = new Date();
     await po.save();
+    await recordActivity(req, {
+      action: 'received',
+      entityType: 'purchase-order',
+      entityId: po._id,
+      detail: `purchase order ${po.poNumber}`,
+    });
     const populated = await PurchaseOrder.findById(po._id).populate('supplier', 'name');
     res.json(populated);
   } catch (err) {
@@ -3355,6 +3682,12 @@ app.post('/api/purchase-orders/:id/pay', authMiddleware, async (req, res) => {
     po.status = 'Paid';
     po.paidDate = new Date();
     await po.save();
+    await recordActivity(req, {
+      action: 'paid',
+      entityType: 'purchase-order',
+      entityId: po._id,
+      detail: `purchase order ${po.poNumber}`,
+    });
 
     const payment = await SupplierPayment.create({
       supplierId: po.supplier,
@@ -3725,6 +4058,12 @@ app.post('/api/inventory', authMiddleware, async (req, res) => {
     const item = new InventoryItem(data);
     await item.save();
     await item.populate('preferredSupplier', 'name adiAccount');
+    await recordActivity(req, {
+      action: 'added',
+      entityType: 'inventory',
+      entityId: item._id,
+      detail: `inventory item ${item.name}`,
+    });
     res.status(201).json(item);
   } catch (err) {
     if (inventoryConflictResponse(res, err)) return;
@@ -3779,6 +4118,12 @@ app.put('/api/inventory/:id', authMiddleware, async (req, res) => {
     }
     await existing.save();
     await existing.populate('preferredSupplier', 'name adiAccount');
+    await recordActivity(req, {
+      action: 'updated',
+      entityType: 'inventory',
+      entityId: existing._id,
+      detail: `inventory item ${existing.name}`,
+    });
     res.json(existing);
   } catch (err) {
     if (inventoryConflictResponse(res, err)) return;
@@ -3967,6 +4312,12 @@ app.delete('/api/inventory/:id', authMiddleware, async (req, res) => {
       return res.status(404).json({ msg: 'Inventory item not found' });
     }
     await InventoryMovement.deleteMany({ itemId: item._id });
+    await recordActivity(req, {
+      action: 'deleted',
+      entityType: 'inventory',
+      entityId: item._id,
+      detail: `inventory item ${item.name}`,
+    });
     res.json({ msg: 'Inventory item deleted' });
   } catch (err) {
     console.error('Error deleting inventory item:', err);
@@ -3999,6 +4350,36 @@ app.put('/api/quick-picks/order', authMiddleware, async (req, res) => {
     res.json({ quickPicks: orderQuickPicks(next) });
   } catch (err) {
     console.error('Error ordering quick picks:', err);
+    res.status(500).json({ msg: 'Server error', error: err.message });
+  }
+});
+
+// Adjust one saved part. Changing its SKU updates this record.
+// A SKU or description that already belongs to a different part is refused.
+app.put('/api/quick-picks/:id', authMiddleware, async (req, res) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ msg: 'Quick pick not found' });
+    }
+    const current = await QuickPick.findById(req.params.id).lean();
+    if (!current) return res.status(404).json({ msg: 'Quick pick not found' });
+    const checked = normalizeQuickPick(req.body);
+    if (!checked.ok) return res.status(400).json({ msg: checked.error });
+    const others = (await QuickPick.find({}).lean())
+      .filter((pick) => String(pick._id) !== String(current._id));
+    if (matchingQuickPick(others, checked.value)) {
+      return res.status(400).json({ msg: 'Another quick pick already uses that part' });
+    }
+    const saved = await QuickPick.findByIdAndUpdate(current._id, {
+      description: checked.value.description,
+      sku: checked.value.sku,
+      price: checked.value.price,
+      paid: checked.value.paid,
+      updatedAt: new Date(),
+    }, { new: true });
+    res.json(saved);
+  } catch (err) {
+    console.error('Error updating quick pick:', err);
     res.status(500).json({ msg: 'Server error', error: err.message });
   }
 });
@@ -4044,7 +4425,7 @@ app.delete('/api/quick-picks/:id', authMiddleware, async (req, res) => {
   }
 });
 
-app.get('/api/cost-centers', authMiddleware, adminMiddleware, async (req, res) => {
+app.get('/api/cost-centers', authMiddleware, staffMiddleware, async (req, res) => {
   try {
     const centers = await ensureCostCenters(CostCenter);
     res.json(centers);
@@ -4230,7 +4611,7 @@ app.put('/api/accounting/checking-lines/:id', authMiddleware, adminMiddleware, a
   }
 });
 
-app.get('/api/expenses', authMiddleware, adminMiddleware, async (req, res) => {
+app.get('/api/expenses', authMiddleware, staffMiddleware, async (req, res) => {
   try {
     const filter = {};
     if (req.query.customerId) filter.customerId = req.query.customerId;
@@ -4238,7 +4619,13 @@ app.get('/api/expenses', authMiddleware, adminMiddleware, async (req, res) => {
     if (req.query.costCenterCode) filter.costCenterCode = normalizeCostCenterCode(req.query.costCenterCode);
     const range = dateQuery(req.query.from, req.query.to);
     if (range) filter.date = range;
-    const expenses = await Expense.find(filter).sort({ date: -1, createdAt: -1 });
+    // Company-wide expense lists are the books. Staff see the rows they saved, and the rows on a job they opened.
+    if (!isAdminRole(req.user.role) && !req.query.projectId && !req.query.subcontractorWorkOrderId) {
+      filter.createdBy = req.user.id;
+    }
+    const expenses = await Expense.find(filter)
+      .populate('createdBy', 'username')
+      .sort({ date: -1, createdAt: -1 });
     res.json(expenses);
   } catch (err) {
     console.error('Error listing expenses:', err);
@@ -4246,7 +4633,7 @@ app.get('/api/expenses', authMiddleware, adminMiddleware, async (req, res) => {
   }
 });
 
-app.post('/api/expenses', authMiddleware, adminMiddleware, async (req, res) => {
+app.post('/api/expenses', authMiddleware, staffMiddleware, async (req, res) => {
   try {
     await ensureCostCenters(CostCenter);
     const amount = Number(req.body?.amount);
@@ -4294,7 +4681,16 @@ app.post('/api/expenses', authMiddleware, adminMiddleware, async (req, res) => {
       purchaseOrderId: req.body?.purchaseOrderId || undefined,
       createdBy: req.user.id,
     });
-    res.status(201).json(expense);
+    const saved = await Expense.findById(expense._id).populate('createdBy', 'username');
+    await recordActivity(req, {
+      action: 'added',
+      entityType: 'expense',
+      entityId: expense._id,
+      detail: `a $${amount} expense`,
+      customerId,
+      projectId,
+    });
+    res.status(201).json(saved);
   } catch (err) {
     console.error('Error creating expense:', err);
     res.status(500).json({ msg: 'Server error', error: err.message });
@@ -4336,6 +4732,14 @@ app.put('/api/expenses/:id', authMiddleware, adminMiddleware, async (req, res) =
     if (req.body?.description != null) expense.description = String(req.body.description).trim();
 
     await expense.save();
+    await recordActivity(req, {
+      action: 'updated',
+      entityType: 'expense',
+      entityId: expense._id,
+      detail: `a $${expense.amount} expense`,
+      customerId: expense.customerId,
+      projectId: expense.projectId,
+    });
     res.json(expense);
   } catch (err) {
     console.error('Error updating expense:', err);
@@ -4347,6 +4751,14 @@ app.delete('/api/expenses/:id', authMiddleware, adminMiddleware, async (req, res
   try {
     const expense = await Expense.findByIdAndDelete(req.params.id);
     if (!expense) return res.status(404).json({ msg: 'Expense not found' });
+    await recordActivity(req, {
+      action: 'deleted',
+      entityType: 'expense',
+      entityId: expense._id,
+      detail: `a $${expense.amount} expense`,
+      customerId: expense.customerId,
+      projectId: expense.projectId,
+    });
     res.json({ msg: 'Expense deleted' });
   } catch (err) {
     console.error('Error deleting expense:', err);
@@ -4354,24 +4766,36 @@ app.delete('/api/expenses/:id', authMiddleware, adminMiddleware, async (req, res
   }
 });
 
-app.get('/api/labor-entries', authMiddleware, adminMiddleware, async (req, res) => {
+app.get('/api/labor-entries', authMiddleware, staffMiddleware, async (req, res) => {
   try {
     const filter = {};
     if (req.query.customerId) filter.customerId = req.query.customerId;
     if (req.query.projectId) filter.projectId = req.query.projectId;
     if (req.query.workType) filter.workType = normalizeLaborWorkType(req.query.workType);
-    if (req.query.userId) filter.userId = req.query.userId;
+    if (isAdminRole(req.user.role)) {
+      if (req.query.userId) filter.userId = req.query.userId;
+    } else if (!req.query.projectId) {
+      filter.userId = req.user.id;
+    }
     const range = dateQuery(req.query.from, req.query.to);
     if (range) filter.date = range;
-    const entries = await LaborEntry.find(filter).sort({ date: -1, createdAt: -1 });
-    res.json(entries);
+    const entries = await LaborEntry.find(filter)
+      .populate('userId', 'username')
+      .sort({ date: -1, createdAt: -1 });
+    const viewer = laborViewer(req);
+    const rows = entries.map((entry) => redactLaborEntry(entry, viewer));
+    if (req.query.day === '1') {
+      const mineId = isAdminRole(req.user.role) && req.query.userId ? req.query.userId : req.user.id;
+      return res.json({ entries: rows, day: dayCharge(rows, mineId) });
+    }
+    res.json(rows);
   } catch (err) {
     console.error('Error listing labor entries:', err);
     res.status(500).json({ msg: 'Server error', error: err.message });
   }
 });
 
-app.post('/api/labor-entries', authMiddleware, adminMiddleware, async (req, res) => {
+app.post('/api/labor-entries', authMiddleware, staffMiddleware, async (req, res) => {
   try {
     const hours = Number(req.body?.hours);
     if (!Number.isFinite(hours) || hours <= 0) {
@@ -4381,24 +4805,32 @@ app.post('/api/labor-entries', authMiddleware, adminMiddleware, async (req, res)
     if (!isKnownLaborWorkType(workType)) {
       return res.status(400).json({ msg: 'Invalid workType' });
     }
-    const userId = req.body?.userId || req.user.id;
+    const userId = isAdminRole(req.user.role) ? (req.body?.userId || req.user.id) : req.user.id;
     const worker = await User.findById(userId);
     if (!worker) return res.status(404).json({ msg: 'User not found' });
-    let hourlyCost = req.body?.hourlyCost;
-    if (hourlyCost == null || hourlyCost === '') {
-      hourlyCost = Number(worker.laborRate) || 0;
-    } else {
-      hourlyCost = Number(hourlyCost);
+    if (worker.role === 'customer') {
+      return res.status(400).json({ msg: 'Customers do not log company time.' });
     }
-    if (!Number.isFinite(hourlyCost) || hourlyCost < 0) {
-      return res.status(400).json({ msg: 'hourlyCost must be a non-negative number' });
-    }
+    const hourlyCost = snapshotPayRate(worker);
     const date = req.body?.date ? new Date(req.body.date) : new Date();
     if (Number.isNaN(date.getTime())) {
       return res.status(400).json({ msg: 'Invalid date' });
     }
-    const job = await assertJobRef(req.body?.customerId, req.body?.projectId);
-    if (job.error) return res.status(job.error.status).json({ msg: job.error.msg });
+    const indirect = INDIRECT_LABOR_WORK_TYPES.includes(workType);
+    let customerId;
+    let projectId;
+    if (!indirect) {
+      if (!DIRECT_LABOR_WORK_TYPES.includes(workType)) {
+        return res.status(400).json({ msg: 'Invalid workType' });
+      }
+      const job = await assertJobRef(req.body?.customerId, req.body?.projectId);
+      if (job.error) return res.status(job.error.status).json({ msg: job.error.msg });
+      if (!job.customerId || !job.projectId) {
+        return res.status(400).json({ msg: 'A job is required for this work type' });
+      }
+      customerId = job.customerId;
+      projectId = job.projectId;
+    }
 
     const entry = await LaborEntry.create({
       date,
@@ -4406,11 +4838,20 @@ app.post('/api/labor-entries', authMiddleware, adminMiddleware, async (req, res)
       hours,
       hourlyCost,
       workType,
-      customerId: job.customerId,
-      projectId: job.projectId,
+      customerId,
+      projectId,
       notes: String(req.body?.notes || '').trim(),
       createdBy: req.user.id,
     });
+    await recordActivity(req, {
+      action: 'logged',
+      entityType: 'labor',
+      entityId: entry._id,
+      detail: `${hours} hours of ${workType}`,
+      customerId,
+      projectId,
+    });
+    await syncPricedJob(customerId, projectId);
     res.status(201).json(entry);
   } catch (err) {
     console.error('Error creating labor entry:', err);
@@ -4433,19 +4874,6 @@ app.put('/api/labor-entries/:id', authMiddleware, adminMiddleware, async (req, r
       }
       entry.hours = hours;
     }
-    if (Object.prototype.hasOwnProperty.call(req.body || {}, 'hourlyCost')) {
-      let hourlyCost = req.body.hourlyCost;
-      if (hourlyCost == null || hourlyCost === '') {
-        const worker = await User.findById(entry.userId);
-        hourlyCost = Number(worker?.laborRate) || 0;
-      } else {
-        hourlyCost = Number(hourlyCost);
-      }
-      if (!Number.isFinite(hourlyCost) || hourlyCost < 0) {
-        return res.status(400).json({ msg: 'hourlyCost must be a non-negative number' });
-      }
-      entry.hourlyCost = hourlyCost;
-    }
     if (req.body?.workType != null && req.body.workType !== '') {
       const workType = normalizeLaborWorkType(req.body.workType);
       if (!isKnownLaborWorkType(workType)) {
@@ -4463,6 +4891,15 @@ app.put('/api/labor-entries/:id', authMiddleware, adminMiddleware, async (req, r
     if (req.body?.notes != null) entry.notes = String(req.body.notes).trim();
 
     await entry.save();
+    await syncPricedJob(entry.customerId, entry.projectId);
+    await recordActivity(req, {
+      action: 'updated',
+      entityType: 'labor',
+      entityId: entry._id,
+      detail: `${entry.hours} hours of ${entry.workType}`,
+      customerId: entry.customerId,
+      projectId: entry.projectId,
+    });
     res.json(entry);
   } catch (err) {
     console.error('Error updating labor entry:', err);
@@ -4474,12 +4911,51 @@ app.delete('/api/labor-entries/:id', authMiddleware, adminMiddleware, async (req
   try {
     const entry = await LaborEntry.findByIdAndDelete(req.params.id);
     if (!entry) return res.status(404).json({ msg: 'Labor entry not found' });
+    await syncPricedJob(entry.customerId, entry.projectId);
+    await recordActivity(req, {
+      action: 'deleted',
+      entityType: 'labor',
+      entityId: entry._id,
+      detail: `${entry.hours} hours of ${entry.workType}`,
+      customerId: entry.customerId,
+      projectId: entry.projectId,
+    });
     res.json({ msg: 'Labor entry deleted' });
   } catch (err) {
     console.error('Error deleting labor entry:', err);
     res.status(500).json({ msg: 'Server error', error: err.message });
   }
 });
+
+/** Keep the pay rate from the first time hours were saved. A blank rate copies the saver. */
+async function stampLaborCostRate(next, existing, userId) {
+  const saved = existing?.laborCostRate;
+  if (saved != null && saved !== '') return { ...next, laborCostRate: saved };
+  if (!((Number(next?.hoursWorked) || 0) > 0)) return next;
+  const workerId = existing?.createdBy || userId;
+  const user = await User.findById(workerId).select('laborRate');
+  return { ...next, laborCostRate: snapshotPayRate(user) };
+}
+
+/** Older tickets have hours and no snapshot. Use the creator's current pay rate for the books. */
+async function attachWorkerPayRates(orders) {
+  const list = Array.isArray(orders) ? orders : [];
+  const missing = list.filter((order) => (
+    (Number(order?.hoursWorked) || 0) > 0
+    && (order.laborCostRate == null || order.laborCostRate === '')
+    && order.createdBy
+  ));
+  if (!missing.length) return list;
+  const workers = await User.find({
+    _id: { $in: missing.map((order) => order.createdBy) },
+  }).select('laborRate').lean();
+  const rates = new Map(workers.map((worker) => [String(worker._id), snapshotPayRate(worker)]));
+  missing.forEach((order) => {
+    if (!rates.has(String(order.createdBy))) return;
+    order.laborCostRate = rates.get(String(order.createdBy));
+  });
+  return list;
+}
 
 app.get('/api/accounting/summary', authMiddleware, adminMiddleware, async (req, res) => {
   try {
@@ -4500,7 +4976,8 @@ app.get('/api/accounting/summary', authMiddleware, adminMiddleware, async (req, 
     const expenses = await Expense.find({}).lean();
     const laborEntries = await LaborEntry.find({}).lean();
     const checkingLines = await CheckingLine.find({}).lean();
-    const workOrders = await SubcontractorWorkOrder.find({}).lean();
+    const brinksReceipts = await BrinksReceipt.find({}).lean();
+    const workOrders = await attachWorkerPayRates(await SubcontractorWorkOrder.find({}).lean());
     const expensesOnWorkOrders = new Set(
       expenses
         .filter((expense) => expense.subcontractorWorkOrderId)
@@ -4518,6 +4995,7 @@ app.get('/api/accounting/summary', authMiddleware, adminMiddleware, async (req, 
       expenses,
       laborEntries,
       checkingLines,
+      brinksReceipts,
       from,
       to,
     }));
@@ -4529,21 +5007,24 @@ app.get('/api/accounting/summary', authMiddleware, adminMiddleware, async (req, 
 
 // ===== SUBCONTRACTOR WORK ORDERS (Brinks tickets; not Customer.projects) =====
 
-app.get('/api/subcontractor-work-orders', authMiddleware, adminMiddleware, async (req, res) => {
+app.get('/api/subcontractor-work-orders', authMiddleware, staffMiddleware, async (req, res) => {
   try {
-    const orders = await SubcontractorWorkOrder.find({}).sort({ createdAt: -1, scheduledDate: -1 });
+    const orders = await attachWorkerPayRates(
+      await SubcontractorWorkOrder.find({}).sort({ createdAt: -1, scheduledDate: -1 }).lean()
+    );
+    const receipts = await BrinksReceipt.find({}).lean();
     const status = req.query.status;
     if (status && !isKnownStatus(status)) {
       return res.status(400).json({ msg: 'Invalid status' });
     }
-    res.json(filterWorkOrdersByStatus(orders, status));
+    res.json(filterWorkOrdersByStatus(ordersWithReceiptPayments(orders, receipts), status));
   } catch (err) {
     console.error('Error listing subcontractor work orders:', err);
     res.status(500).json({ msg: 'Server error', error: err.message });
   }
 });
 
-app.post('/api/subcontractor-work-orders', authMiddleware, adminMiddleware, async (req, res) => {
+app.post('/api/subcontractor-work-orders', authMiddleware, staffMiddleware, async (req, res) => {
   try {
     const checked = validateWorkOrder(req.body || {});
     if (checked.error) return res.status(400).json({ msg: checked.error });
@@ -4555,7 +5036,7 @@ app.post('/api/subcontractor-work-orders', authMiddleware, adminMiddleware, asyn
       userId: req.user.id,
     });
     const order = await SubcontractorWorkOrder.create({
-      ...checked.value,
+      ...await stampLaborCostRate(checked.value, null, req.user.id),
       equipmentLines: synced.lines,
       createdBy: req.user.id,
     });
@@ -4566,12 +5047,22 @@ app.post('/api/subcontractor-work-orders', authMiddleware, adminMiddleware, asyn
   }
 });
 
-app.put('/api/subcontractor-work-orders/:id', authMiddleware, adminMiddleware, async (req, res) => {
+app.put('/api/subcontractor-work-orders/:id', authMiddleware, staffMiddleware, async (req, res) => {
   try {
     const checked = validateWorkOrder(req.body || {});
     if (checked.error) return res.status(400).json({ msg: checked.error });
     const existing = await SubcontractorWorkOrder.findById(req.params.id);
+    if (existing) {
+      checked.value.status = advanceStatus(existing.status, checked.value.status, SUBCONTRACTOR_STATUS_FLOW);
+    }
     if (!existing) return res.status(404).json({ msg: 'Work order not found' });
+    const receipts = await BrinksReceipt.find({ 'allocations.workOrderId': existing._id }).lean();
+    const payment = paymentForWorkOrder(existing._id, receipts);
+    if (payment) {
+      checked.value.paidAmount = payment.paidAmount;
+      checked.value.paidDate = payment.paidDate;
+      checked.value.variance = reconcileVariance(checked.value.amountDue, payment.paidAmount);
+    }
     const synced = await syncJobParts({
       previous: existing.equipmentLines,
       next: checked.value.equipmentLines,
@@ -4581,7 +5072,11 @@ app.put('/api/subcontractor-work-orders/:id', authMiddleware, adminMiddleware, a
     });
     const order = await SubcontractorWorkOrder.findByIdAndUpdate(
       req.params.id,
-      { ...checked.value, equipmentLines: synced.lines, updatedAt: new Date() },
+      {
+        ...await stampLaborCostRate(checked.value, existing, req.user.id),
+        equipmentLines: synced.lines,
+        updatedAt: new Date(),
+      },
       { new: true, runValidators: true }
     );
     if (!order) return res.status(404).json({ msg: 'Work order not found' });
@@ -4592,7 +5087,7 @@ app.put('/api/subcontractor-work-orders/:id', authMiddleware, adminMiddleware, a
   }
 });
 
-app.delete('/api/subcontractor-work-orders/:id', authMiddleware, adminMiddleware, async (req, res) => {
+app.delete('/api/subcontractor-work-orders/:id', authMiddleware, staffMiddleware, async (req, res) => {
   try {
     const order = await SubcontractorWorkOrder.findById(req.params.id);
     if (!order) return res.status(404).json({ msg: 'Work order not found' });
@@ -4607,6 +5102,102 @@ app.delete('/api/subcontractor-work-orders/:id', authMiddleware, adminMiddleware
     res.json({ msg: 'Work order deleted' });
   } catch (err) {
     console.error('Error deleting subcontractor work order:', err);
+    res.status(500).json({ msg: 'Server error', error: err.message });
+  }
+});
+
+/** Write each job's paid amount from the receipts that include it. */
+async function syncWorkOrderPayments(workOrderIds) {
+  const ids = [...new Set((workOrderIds || []).map((id) => String(id || '')).filter(Boolean))];
+  if (!ids.length) return;
+  const receipts = await BrinksReceipt.find({
+    'allocations.workOrderId': { $in: ids },
+  }).lean();
+  for (const id of ids) {
+    const order = await SubcontractorWorkOrder.findById(id);
+    if (!order) continue;
+    const payment = paymentForWorkOrder(id, receipts);
+    if (payment) {
+      order.paidAmount = payment.paidAmount;
+      order.paidDate = payment.paidDate;
+      order.variance = reconcileVariance(order.amountDue, payment.paidAmount);
+    } else {
+      order.paidAmount = null;
+      order.paidDate = null;
+      order.variance = null;
+    }
+    order.updatedAt = new Date();
+    await order.save();
+  }
+}
+
+app.post('/api/brinks-receipts', authMiddleware, adminMiddleware, async (req, res) => {
+  try {
+    const checked = validateBrinksReceipt(req.body || {});
+    if (checked.error) return res.status(400).json({ msg: checked.error });
+    const ids = checked.value.allocations.map((line) => line.workOrderId);
+    const found = await SubcontractorWorkOrder.find({ _id: { $in: ids } }).select('_id').lean();
+    if (found.length !== ids.length) return res.status(400).json({ msg: 'Work order not found' });
+    const receipt = await BrinksReceipt.create({
+      ...checked.value,
+      createdBy: req.user.id,
+    });
+    await syncWorkOrderPayments(ids);
+    const reference = checked.value.reference ? ` ${checked.value.reference}` : '';
+    await recordActivity(req, {
+      action: 'recorded',
+      entityType: 'brinks-receipt',
+      entityId: receipt._id,
+      detail: `a $${checked.value.amount.toFixed(2)} Brinks receipt${reference} across ${ids.length} jobs`,
+    });
+    res.status(201).json(receipt);
+  } catch (err) {
+    console.error('Error recording Brinks receipt:', err);
+    res.status(500).json({ msg: 'Server error', error: err.message });
+  }
+});
+
+app.put('/api/brinks-receipts/:id', authMiddleware, adminMiddleware, async (req, res) => {
+  try {
+    if (typeof req.body?.complete !== 'boolean') {
+      return res.status(400).json({ msg: 'Decide whether the deposit is complete' });
+    }
+    const receipt = await BrinksReceipt.findById(req.params.id);
+    if (!receipt) return res.status(404).json({ msg: 'Receipt not found' });
+    receipt.complete = req.body.complete;
+    receipt.variance = brinksDepositVariance(receipt.amount, receipt.allocations).variance;
+    receipt.updatedAt = new Date();
+    await receipt.save();
+    const decision = receipt.complete ? 'complete' : 'open';
+    await recordActivity(req, {
+      action: 'updated',
+      entityType: 'brinks-receipt',
+      entityId: receipt._id,
+      detail: `a Brinks deposit as ${decision}`,
+    });
+    res.json(receipt);
+  } catch (err) {
+    console.error('Error updating Brinks receipt:', err);
+    res.status(500).json({ msg: 'Server error', error: err.message });
+  }
+});
+
+app.delete('/api/brinks-receipts/:id', authMiddleware, adminMiddleware, async (req, res) => {
+  try {
+    const receipt = await BrinksReceipt.findById(req.params.id);
+    if (!receipt) return res.status(404).json({ msg: 'Receipt not found' });
+    const ids = (receipt.allocations || []).map((line) => line.workOrderId);
+    await receipt.deleteOne();
+    await syncWorkOrderPayments(ids);
+    await recordActivity(req, {
+      action: 'deleted',
+      entityType: 'brinks-receipt',
+      entityId: req.params.id,
+      detail: 'a Brinks receipt',
+    });
+    res.json({ msg: 'Receipt deleted' });
+  } catch (err) {
+    console.error('Error deleting Brinks receipt:', err);
     res.status(500).json({ msg: 'Server error', error: err.message });
   }
 });
@@ -4639,14 +5230,46 @@ async function recordServiceJobHistory(customer, job) {
   });
 }
 
+async function prepareServiceJob(customer, job, body, { creating } = {}) {
+  const next = { ...(body || {}) };
+  if (creating && (next.hourlyRate === '' || next.hourlyRate == null)) {
+    next.hourlyRate = rateForNewJob(next.hourlyRate, await loadCompanyLaborRate());
+  }
+  if (!creating && job?._id) {
+    const entries = await LaborEntry.find({ customerId: customer._id, projectId: job._id }).lean();
+    if (entries.length) {
+      const labor = serviceJobLabor(next, entries);
+      next.hoursWorked = labor.hoursWorked;
+    }
+  }
+  return next;
+}
+
+async function onServiceJobEvent(req, customer, job, { action, detail }) {
+  await recordActivity(req, {
+    action,
+    entityType: 'job',
+    entityId: job?._id,
+    detail,
+    customerId: customer?._id,
+    projectId: job?._id,
+  });
+}
+
 registerCustomerWorkRoutes(app, {
   Customer,
   authMiddleware,
-  adminMiddleware,
+  adminMiddleware: staffMiddleware,
   syncInventory: syncServiceJobParts,
   onServiceJobSaved: recordServiceJobHistory,
+  prepareServiceJob,
+  onServiceJobEvent,
 });
-registerCustomerPeopleRoutes(app, { Customer, authMiddleware, adminMiddleware });
+registerCustomerPeopleRoutes(app, {
+  Customer,
+  authMiddleware,
+  adminMiddleware: staffMiddleware,
+});
 
 // Catch-all: no route matched. When DEBUG_API is on, return path info in response so you can see it in F12 → Network.
 app.use((req, res) => {

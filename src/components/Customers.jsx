@@ -2,6 +2,7 @@
  * Customer directory. The list is open on this page. Add New Customer stays collapsed.
  * Contact edits and job add/edit/remove live on the customer page.
  * A customer created from the public Request a Bid page keeps that source on the card.
+ * Newest customers are listed first by default. A button flips the list to oldest first.
  */
 import { useEffect, useState } from 'react';
 import axios from 'axios';
@@ -9,6 +10,12 @@ import { Link } from 'react-router-dom';
 import API_BASE_URL from '../config/api';
 import { AlignedFormGrid, AlignedFormField } from './common/AlignedFormGrid';
 import { CUSTOMER_KINDS, customerKindLabel } from '../constants/customerPeople';
+import {
+  DEFAULT_CUSTOMER_SORT,
+  customerSortLabel,
+  nextCustomerSort,
+  sortCustomers,
+} from '../utils/customerDirectory';
 import SectionToggle from './SectionToggle';
 import FormStatus from './FormStatus';
 
@@ -37,6 +44,7 @@ export default function Customers() {
     kind: '',
   });
   const [searchQuery, setSearchQuery] = useState('');
+  const [sortOrder, setSortOrder] = useState(DEFAULT_CUSTOMER_SORT);
   const [saveNotice, setSaveNotice] = useState('');
 
   useEffect(() => {
@@ -79,12 +87,15 @@ export default function Customers() {
   };
 
   const query = searchQuery.trim().toLowerCase();
-  const visibleCustomers = customers.filter((customer) => {
-    if (!query) return true;
-    return [customer.name, customer.email, customer.phone, customer.accountNumber]
-      .concat((customer.people || []).flatMap((person) => [person.name, person.role, person.email, person.phone]))
-      .some((value) => String(value || '').toLowerCase().includes(query));
-  });
+  const visibleCustomers = sortCustomers(
+    customers.filter((customer) => {
+      if (!query) return true;
+      return [customer.name, customer.email, customer.phone, customer.accountNumber]
+        .concat((customer.people || []).flatMap((person) => [person.name, person.role, person.email, person.phone]))
+        .some((value) => String(value || '').toLowerCase().includes(query));
+    }),
+    sortOrder,
+  );
 
   return (
     <div className="p-4 md:p-6 text-black min-h-screen flex flex-col max-w-6xl mx-auto">
@@ -164,18 +175,28 @@ export default function Customers() {
             </SectionToggle>
 
             <section aria-label="Customer directory" className="card-surface p-4 md:p-6 mt-4">
-            <div className="mb-3">
-              <label className="block text-gray-700 mb-2 font-medium text-base md:text-sm" htmlFor="customer-directory-search">
-                Find a customer
-              </label>
-              <input
-                id="customer-directory-search"
-                type="search"
-                placeholder="Search name, email, phone, or account"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full p-4 md:p-3 border border-gray-300 rounded bg-gray-100 text-black text-base md:text-sm"
-              />
+            <div className="mb-3 flex flex-col gap-3 sm:flex-row sm:items-end">
+              <div className="min-w-0 flex-1">
+                <label className="block text-gray-700 mb-2 font-medium text-base md:text-sm" htmlFor="customer-directory-search">
+                  Find a customer
+                </label>
+                <input
+                  id="customer-directory-search"
+                  type="search"
+                  placeholder="Search name, email, phone, or account"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="w-full p-4 md:p-3 border border-gray-300 rounded bg-gray-100 text-black text-base md:text-sm"
+                />
+              </div>
+              <button
+                type="button"
+                className="btn-row btn-row-secondary shrink-0"
+                aria-pressed={sortOrder === DEFAULT_CUSTOMER_SORT}
+                onClick={() => setSortOrder((prev) => nextCustomerSort(prev))}
+              >
+                {customerSortLabel(sortOrder)}
+              </button>
             </div>
 
             <div className="space-y-3">

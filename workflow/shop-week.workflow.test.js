@@ -14,6 +14,7 @@
  */
 
 import request from 'supertest';
+import { chargeLineTones, serviceJobFieldTones } from '../server/lib/jobFields.js';
 import {
   resetWorkflowData,
   startWorkflowApp,
@@ -121,6 +122,23 @@ describe('shop week', () => {
         })],
       });
     expect(job.status).toBe(201);
+    expect(serviceJobFieldTones(job.body, { timeEntryCount: 0 })).toEqual({
+      name: 'done',
+      laborRate: 'done',
+      scheduledDate: 'missing',
+      completedDate: 'incomplete',
+      received: 'incomplete',
+      paidDate: 'incomplete',
+      taxRate: 'incomplete',
+      siteName: 'missing',
+      siteAddress: 'missing',
+      siteCity: 'missing',
+      time: 'incomplete',
+      travel: 'done',
+    });
+    expect(job.body.chargeLines.map(chargeLineTones)).toEqual([
+      { description: 'done', quantity: 'done', price: 'done', paid: 'done', supplier: 'neutral', sku: 'done' },
+    ]);
 
     const after = await request(app()).get('/api/inventory').set(auth());
     expect(after.body.find((item) => item.sku === 'HOLD-1').currentStock).toBe(3);

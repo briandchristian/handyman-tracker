@@ -133,12 +133,45 @@ describe('customer job tickets, bids, and projects', () => {
 
     expect(res.status).toBe(201);
     expect(res.body.quoteNumber).toBe('A-1044-B0001');
-    expect(res.body.quotedAmount).toBe(7200);
+    expect(res.body.quotedAmount).toBe(9100);
     expect(res.body.linesTotal).toBe(7200);
 
     const saved = await mongoose.model('Customer').findById(customer._id);
     expect(saved.bids).toHaveLength(1);
     expect(saved.serviceJobs).toHaveLength(0);
+  });
+
+  test('stores estimated hours and company hourly rate on a bid', async () => {
+    const customer = await createCustomer();
+    const res = await request(app)
+      .post(`/api/customers/${customer._id}/bids`)
+      .set(auth())
+      .send({
+        name: 'Panel service',
+        estimatedHours: 3.5,
+        hourlyRate: 120,
+        lines: [{ description: 'Keypad', quantity: 1, estimate: 85 }],
+      });
+
+    expect(res.status).toBe(201);
+    expect(res.body.estimatedHours).toBe(3.5);
+    expect(res.body.hourlyRate).toBe(120);
+    expect(res.body.linesTotal).toBe(85);
+    expect(res.body.quotedAmount).toBe(505);
+
+    const updated = await request(app)
+      .put(`/api/customers/${customer._id}/bids/${res.body._id}`)
+      .set(auth())
+      .send({
+        name: 'Panel service',
+        estimatedHours: 2,
+        hourlyRate: 120,
+        quotedAmount: 400,
+        lines: [{ description: 'Keypad', quantity: 1, estimate: 85 }],
+      });
+    expect(updated.status).toBe(200);
+    expect(updated.body.estimatedHours).toBe(2);
+    expect(updated.body.quotedAmount).toBe(400);
   });
 
   test('a project groups a job without changing the job total', async () => {
@@ -192,6 +225,20 @@ describe('customer job tickets, bids, and projects', () => {
     expect(updated.body.variance).toBe(0);
     expect(updated.body.chargeLines).toHaveLength(1);
     expect(updated.body.chargeLines[0].description).toBe('Battery');
+
+    const rewound = await request(app)
+      .put(`/api/customers/${customer._id}/service-jobs/${created.body._id}`)
+      .set(auth())
+      .send({
+        name: 'Panel check',
+        hoursWorked: 1,
+        hourlyRate: 80,
+        status: 'scheduled',
+        chargeLines: [{ description: 'Battery', quantity: 1, price: 20 }],
+        paidAmount: 100,
+      });
+    expect(rewound.status).toBe(200);
+    expect(rewound.body.status).toBe('paid');
   });
 
   test('keeps the tax rate and the tax after the job is saved and reloaded', async () => {

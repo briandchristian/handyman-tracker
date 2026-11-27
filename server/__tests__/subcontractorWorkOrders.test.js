@@ -24,6 +24,8 @@ import {
   isKnownJobType,
   isKnownStatus,
   laborPay,
+  subcontractorLaborCost,
+  subcontractorLaborVariance,
   normalizeJobType,
   normalizePrincipal,
   normalizeStatus,
@@ -52,6 +54,14 @@ describe('labor + travel + equipment due', () => {
   test('labor pay is hours times hourly rate', () => {
     expect(laborPay({ hoursWorked: 3.5, hourlyRate: 45.5 })).toBe(159.25);
     expect(laborPay({ hoursWorked: '', hourlyRate: 40 })).toBe(0);
+    expect(subcontractorLaborCost({ hoursWorked: 6, laborCostRate: 35 })).toBe(210);
+    expect(subcontractorLaborVariance({
+      hoursWorked: 6,
+      hourlyRate: 85,
+      laborCostRate: 35,
+    })).toBe(300);
+    expect(subcontractorLaborVariance({ hoursWorked: 6, hourlyRate: 85 })).toBeNull();
+    expect(subcontractorLaborCost({ hoursWorked: 6, laborCostRate: 0 })).toBe(0);
   });
 
   test('equipment lines count only when reimbursable', () => {

@@ -109,6 +109,33 @@ describe('GET /api/inventory', () => {
   });
 });
 
+describe('inventory activity', () => {
+  test('records who added, changed, and removed an item', async () => {
+    const created = await request(app)
+      .post('/api/inventory')
+      .set(auth())
+      .send({ name: '2x4 Lumber', sku: 'LUM-2X4', currentStock: 10, lastPrice: 4.5 });
+    expect(created.status).toBe(201);
+
+    const updated = await request(app)
+      .put(`/api/inventory/${created.body._id}`)
+      .set(auth())
+      .send({ name: '2x4 Stud', sku: 'LUM-2X4', currentStock: 10, lastPrice: 4.5 });
+    expect(updated.status).toBe(200);
+
+    const removed = await request(app).delete(`/api/inventory/${created.body._id}`).set(auth());
+    expect(removed.status).toBe(200);
+
+    const activity = await request(app).get('/api/activity').set(auth());
+    expect(activity.status).toBe(200);
+    expect(activity.body.map((row) => row.summary)).toEqual(expect.arrayContaining([
+      'invuser added inventory item 2x4 Lumber',
+      'invuser updated inventory item 2x4 Stud',
+      'invuser deleted inventory item 2x4 Stud',
+    ]));
+  });
+});
+
 describe('POST /api/inventory', () => {
   test('creates an item with lastPrice and opening stock', async () => {
     const res = await request(app)

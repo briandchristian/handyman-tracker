@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import {
-  STAFF_NAV_ITEMS,
   isStaffNavActive,
   logoutStaff,
+  staffNavItemsFor,
   staffNavLabel,
 } from '../constants/staffNav';
 
@@ -54,7 +54,7 @@ export default function MobileNav() {
             className="lg:hidden fixed top-[65px] right-0 bottom-0 w-64 bg-white shadow-xl z-[70] overflow-y-auto"
           >
             <nav className="p-4 flex flex-col gap-2" aria-label="Staff">
-              {STAFF_NAV_ITEMS.map((item) => {
+              {staffNavItemsFor(localStorage.getItem('userRole')).map((item) => {
                 const active = isStaffNavActive(item.path, location);
                 return (
                   <Link

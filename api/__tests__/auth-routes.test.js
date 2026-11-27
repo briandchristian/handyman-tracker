@@ -757,9 +757,13 @@ describe('POST /api/customer-bid (Public Route)', () => {
       const Customer = mongoose.model('Customer');
       const customer = await Customer.findOne({ email: 'john@example.com' });
       expect(customer).toBeTruthy();
-      expect(customer.projects).toHaveLength(1);
-      expect(customer.projects[0].name).toBe('Kitchen Remodel');
-      expect(customer.projects[0].status).toBe('Pending');
+      expect(customer.projects).toHaveLength(0);
+      expect(customer.serviceJobs).toHaveLength(0);
+      expect(customer.bids).toHaveLength(1);
+      expect(customer.bids[0].name).toBe('Kitchen Remodel');
+      expect(customer.bids[0].description).toBe('Need to remodel kitchen with new cabinets');
+      expect(customer.bids[0].status).toBe('draft');
+      expect(customer.bids[0].quoteNumber).toMatch(/^A-\d+-B0001$/);
     });
 
     test('should add project to existing customer', async () => {
@@ -792,13 +796,16 @@ describe('POST /api/customer-bid (Public Route)', () => {
         .send(secondBid);
       
       expect(response.status).toBe(200);
-      expect(response.body.msg).toContain('found your existing account');
+      expect(response.body.msg).toContain('added this bid');
       
-      // Verify customer has 2 projects
+      // Verify customer has 2 bids, and no job or project
       const Customer = mongoose.model('Customer');
       const customer = await Customer.findOne({ email: 'jane@example.com' });
-      expect(customer.projects).toHaveLength(2);
-      expect(customer.projects[1].name).toBe('Deck Construction');
+      expect(customer.projects).toHaveLength(0);
+      expect(customer.serviceJobs).toHaveLength(0);
+      expect(customer.bids).toHaveLength(2);
+      expect(customer.bids[1].name).toBe('Deck Construction');
+      expect(customer.bids[1].quoteNumber).toMatch(/-B0002$/);
     });
 
     test('should work without address (optional field)', async () => {
@@ -876,7 +883,7 @@ describe('POST /api/customer-bid (Public Route)', () => {
         });
       
       expect(response.status).toBe(400);
-      expect(response.body.msg).toBe('Project name and description are required');
+      expect(response.body.msg).toBe('Bid name and description are required');
     });
 
     test('should reject bid without project description', async () => {
@@ -890,7 +897,7 @@ describe('POST /api/customer-bid (Public Route)', () => {
         });
       
       expect(response.status).toBe(400);
-      expect(response.body.msg).toBe('Project name and description are required');
+      expect(response.body.msg).toBe('Bid name and description are required');
     });
 
     test('should reject invalid email format', async () => {
@@ -942,8 +949,8 @@ describe('POST /api/customer-bid (Public Route)', () => {
     });
   });
 
-  describe('Project Status', () => {
-    test('should set initial project status to "Pending"', async () => {
+  describe('Bid status', () => {
+    test('should set the new bid status to draft', async () => {
       await request(app)
         .post('/api/customer-bid')
         .send({
@@ -956,7 +963,9 @@ describe('POST /api/customer-bid (Public Route)', () => {
       
       const Customer = mongoose.model('Customer');
       const customer = await Customer.findOne({ email: 'pending@example.com' });
-      expect(customer.projects[0].status).toBe('Pending');
+      expect(customer.projects).toHaveLength(0);
+      expect(customer.serviceJobs).toHaveLength(0);
+      expect(customer.bids[0].status).toBe('draft');
     });
 
     test('should set createdAt timestamp', async () => {
@@ -976,7 +985,7 @@ describe('POST /api/customer-bid (Public Route)', () => {
       
       const Customer = mongoose.model('Customer');
       const customer = await Customer.findOne({ email: 'timestamp@example.com' });
-      const createdAt = new Date(customer.projects[0].createdAt);
+      const createdAt = new Date(customer.bids[0].createdAt);
       
       expect(createdAt.getTime()).toBeGreaterThanOrEqual(beforeTime.getTime());
       expect(createdAt.getTime()).toBeLessThanOrEqual(afterTime.getTime());

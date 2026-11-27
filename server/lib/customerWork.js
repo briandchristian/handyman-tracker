@@ -5,8 +5,12 @@
  * The supplier is who the part was bought from. A price alone stays a charge.
  * Amount due is hours × rate + travel + line prices + sales tax.
  * Sales tax is the job's tax rate on taxable lines. Hours and travel are not taxed.
+ * Tax rate stays unset until a rate or tax-exempt zero is chosen.
  * A line is taxable unless it is marked off. Balance is amount due minus what the customer paid.
  * A bid is a separate quote until it is imported into a job. A project only groups tickets.
+ * A quoted amount entered by hand is kept. With none, the quote is the line total
+ * plus estimated hours times the company hourly rate stored on the bid.
+ * Estimated hours and that rate are editable on the bid.
  * Job notes are a list. A single saved sentence stays as the first note.
  */
 
@@ -302,8 +306,16 @@ export function validateServiceJob(input = {}) {
   if (hourlyRate?.error) return hourlyRate;
   const travelPay = readNonNegative(input.travelPay, 'travelPay');
   if (travelPay?.error) return travelPay;
-  const taxRate = readNonNegative(input.taxRate, 'taxRate');
-  if (taxRate?.error) return taxRate;
+  const taxRaw = input.taxRate;
+  const taxUnset = taxRaw === '' || taxRaw == null;
+  let taxRate = null;
+  if (!taxUnset) {
+    const amount = Number(taxRaw);
+    if (!Number.isFinite(amount) || amount < 0) {
+      return { error: 'taxRate must be a non-negative number' };
+    }
+    taxRate = money(amount);
+  }
 
   const paidRaw = input.paidAmount;
   const hasPaid = !(paidRaw === '' || paidRaw == null);
@@ -320,7 +332,13 @@ export function validateServiceJob(input = {}) {
   if (paidDate?.error) return { error: paidDate.error };
 
   const chargeLines = normalizeServiceJobLines(input);
-  const totals = computeServiceJobTotals({ hoursWorked, hourlyRate, travelPay, chargeLines, taxRate });
+  const totals = computeServiceJobTotals({
+    hoursWorked,
+    hourlyRate,
+    travelPay,
+    chargeLines,
+    taxRate: taxRate ?? 0,
+  });
 
   const value = {
     name,
@@ -341,6 +359,8 @@ export function validateServiceJob(input = {}) {
     hoursWorked: asNonNegative(hoursWorked),
     hourlyRate: asNonNegative(hourlyRate),
     ...totals,
+    // Keep unset tax distinct from an explicit tax-exempt zero.
+    taxRate,
   };
   if (Object.prototype.hasOwnProperty.call(input, 'notes')) {
     value.notes = normalizeServiceJobNotes(input.notes);
@@ -364,10 +384,22 @@ function bidLinesTotal(lines = []) {
   ), 0));
 }
 
+/** Labor on a bid is estimated hours times the company hourly rate stored on that bid. */
+export function bidLaborAmount({ estimatedHours = 0, hourlyRate = 0 } = {}) {
+  return money(asNonNegative(estimatedHours) * asNonNegative(hourlyRate));
+}
+
+/** Quote starts as line estimates plus bid labor unless a quoted amount is typed. */
+export function suggestedQuotedAmount({ lines = [], estimatedHours = 0, hourlyRate = 0 } = {}) {
+  return money(bidLinesTotal(lines) + bidLaborAmount({ estimatedHours, hourlyRate }));
+}
+
 /**
  * Copy a quote onto a new job. Bid lines become job lines at the estimate.
  * Paid stays blank, so the quote bills and inventory waits until a cost or SKU is added.
  * A lump-sum quote with no lines becomes one line for the quoted amount.
+ * The bid's company hourly rate comes along; estimated hours stay on the bid.
+ * Tax rate stays unset so staff still choose exempt or a rate.
  */
 export function jobDraftFromBid(bid = {}) {
   const lines = (Array.isArray(bid.lines) ? bid.lines : [])
@@ -384,6 +416,7 @@ export function jobDraftFromBid(bid = {}) {
     : (Number.isFinite(quoted) && quoted > 0
       ? [{ description: name || 'Bid', quantity: 1, price: quoted }]
       : []);
+  const rate = Number(bid.hourlyRate);
   return {
     name,
     notes: normalizeServiceJobNotes(bid.description),
@@ -392,8 +425,9 @@ export function jobDraftFromBid(bid = {}) {
     workType: DEFAULT_PROJECT_WORK_TYPE,
     status: DEFAULT_SERVICE_JOB_STATUS,
     hoursWorked: 0,
-    hourlyRate: 0,
+    hourlyRate: Number.isFinite(rate) && rate >= 0 ? money(rate) : 0,
     travelPay: 0,
+    taxRate: null,
     paidAmount: null,
     chargeLines,
     parts: [],
@@ -407,8 +441,40 @@ export function validateBid(input = {}) {
   const status = normalizeChoice(input.status, BID_STATUS_VALUES, DEFAULT_BID_STATUS);
   if (!status) return { error: 'Invalid bid status' };
 
+  const hoursRaw = input.estimatedHours;
+  const hoursBlank = hoursRaw === '' || hoursRaw == null;
+  let estimatedHours = 0;
+  if (!hoursBlank) {
+    const hours = Number(hoursRaw);
+    if (!Number.isFinite(hours) || hours < 0) {
+      return { error: 'Estimated hours must be a non-negative number' };
+    }
+    estimatedHours = money(hours);
+  }
+
+  const rateRaw = input.hourlyRate;
+  const rateBlank = rateRaw === '' || rateRaw == null;
+  let hourlyRate = 0;
+  if (!rateBlank) {
+    const rate = Number(rateRaw);
+    if (!Number.isFinite(rate) || rate < 0) {
+      return { error: 'Hourly rate must be a non-negative number' };
+    }
+    hourlyRate = money(rate);
+  }
+
   const lines = normalizeBidLines(input.lines);
   const total = bidLinesTotal(lines);
+  const rawQuote = input.quotedAmount;
+  const quoteBlank = rawQuote === '' || rawQuote == null;
+  let quotedAmount = suggestedQuotedAmount({ lines, estimatedHours, hourlyRate });
+  if (!quoteBlank) {
+    const amount = Number(rawQuote);
+    if (!Number.isFinite(amount) || amount < 0) {
+      return { error: 'Quoted amount must be a non-negative number' };
+    }
+    quotedAmount = money(amount);
+  }
 
   return {
     value: {
@@ -419,7 +485,9 @@ export function validateBid(input = {}) {
       planId: String(input.planId || '').trim(),
       lines,
       linesTotal: total,
-      quotedAmount: total,
+      estimatedHours,
+      hourlyRate,
+      quotedAmount,
     },
   };
 }

@@ -73,14 +73,15 @@ export default function UserManagement() {
     }
   };
 
-  const handleApprove = async (userId, username) => {
-    if (!confirm(`Approve ${username} as an admin?`)) return;
+  const handleApprove = async (userId, username, role) => {
+    const label = role === 'staff' ? 'staff' : 'an admin';
+    if (!confirm(`Approve ${username} as ${label}?`)) return;
 
     try {
       const token = localStorage.getItem('token');
       await axios.put(
         `${API_BASE_URL}/api/admin/users/${userId}/approve`,
-        { role: 'admin' },
+        { role },
         { headers: { Authorization: `Bearer ${token}` } }
       );
       
@@ -189,6 +190,23 @@ export default function UserManagement() {
     }
   };
 
+  const savePayRate = async (event, userId) => {
+    event.preventDefault();
+    const laborRate = Number(new FormData(event.target).get('laborRate'));
+    try {
+      const token = localStorage.getItem('token');
+      await axios.put(
+        `${API_BASE_URL}/api/admin/users/${userId}/labor-rate`,
+        { laborRate },
+        { headers: { Authorization: `Bearer ${token}` } }
+      );
+      setSaveNotice('Pay rate saved');
+      fetchUsers();
+    } catch (err) {
+      alert(err.response?.data?.msg || 'Failed to save pay rate');
+    }
+  };
+
   const getRoleBadge = (role) => {
     const badges = {
       'super-admin': 'bg-purple-600 text-white',
@@ -271,10 +289,16 @@ export default function UserManagement() {
                     </div>
                     <div className="flex gap-2">
                       <button
-                        onClick={() => handleApprove(user._id, user.username)}
+                        onClick={() => handleApprove(user._id, user.username, 'staff')}
                         className="bg-green-500 text-white px-4 py-2 rounded hover:bg-green-600"
                       >
-                        ✓ Approve
+                        Approve as staff
+                      </button>
+                      <button
+                        onClick={() => handleApprove(user._id, user.username, 'admin')}
+                        className="bg-blue-500 text-white px-4 py-2 rounded hover:bg-blue-600"
+                      >
+                        Approve as admin
                       </button>
                       <button
                         onClick={() => handleReject(user._id, user.username)}
@@ -304,6 +328,7 @@ export default function UserManagement() {
                   <th className="text-left p-4 text-black font-semibold">Role</th>
                   <th className="text-left p-4 text-black font-semibold">Status</th>
                   <th className="text-left p-4 text-black font-semibold">Created</th>
+                  <th className="text-left p-4 text-black font-semibold">Pay rate</th>
                   <th className="text-left p-4 text-black font-semibold">Actions</th>
                 </tr>
               </thead>
@@ -324,6 +349,24 @@ export default function UserManagement() {
                     </td>
                     <td className="p-4 text-sm text-gray-600">
                       {format(new Date(user.createdAt), 'PP')}
+                    </td>
+                    <td className="p-4">
+                      {user.role === 'customer' ? (
+                        <span className="text-sm text-gray-500">—</span>
+                      ) : (
+                        <form onSubmit={(event) => savePayRate(event, user._id)} className="flex gap-2 items-center">
+                          <input
+                            name="laborRate"
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            aria-label={`Pay rate for ${user.username}`}
+                            defaultValue={user.laborRate || 0}
+                            className="w-24 border border-gray-300 rounded px-2 py-1 text-black"
+                          />
+                          <button type="submit" className="text-sm text-blue-700">Save</button>
+                        </form>
+                      )}
                     </td>
                     <td className="p-4">
                       <div className="flex gap-2 flex-wrap">

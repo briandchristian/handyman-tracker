@@ -13,6 +13,7 @@ import {
   validateServiceJob,
   withInventoryIds,
 } from './customerWork.js';
+import { SERVICE_STATUS_FLOW, advanceStatus } from './jobStatus.js';
 
 async function loadCustomer(Customer, id, res) {
   const customer = await Customer.findById(id);
@@ -61,6 +62,8 @@ export function registerCustomerWorkRoutes(app, {
   adminMiddleware,
   syncInventory,
   onServiceJobSaved,
+  prepareServiceJob,
+  onServiceJobEvent,
 }) {
   const guard = [authMiddleware, adminMiddleware];
 
@@ -68,7 +71,10 @@ export function registerCustomerWorkRoutes(app, {
     try {
       const customer = await loadCustomer(Customer, req.params.customerId, res);
       if (!customer) return;
-      const checked = validateServiceJob(serviceJobRequest(customer, req.body));
+      const draft = prepareServiceJob
+        ? await prepareServiceJob(customer, null, serviceJobRequest(customer, req.body), { creating: true })
+        : serviceJobRequest(customer, req.body);
+      const checked = validateServiceJob(draft);
       if (checked.error) return res.status(400).json({ msg: checked.error });
       const assigned = issuedNumber(customer, 'job', customer.serviceJobs, 'jobNumber');
       if (assigned.error) return res.status(400).json({ msg: assigned.error });
@@ -84,6 +90,12 @@ export function registerCustomerWorkRoutes(app, {
       });
       await customer.save();
       if (onServiceJobSaved) await onServiceJobSaved(customer, job);
+      if (onServiceJobEvent) {
+        await onServiceJobEvent(req, customer, job, {
+          action: 'added job',
+          detail: job.name || 'a job',
+        });
+      }
       res.status(201).json(job);
     } catch (err) {
       routeError(res, err, 'Error creating service job:');
@@ -96,8 +108,13 @@ export function registerCustomerWorkRoutes(app, {
       if (!customer) return;
       const job = customer.serviceJobs.id(req.params.jobId);
       if (!job) return res.status(404).json({ msg: 'Job not found' });
-      const checked = validateServiceJob(serviceJobRequest(customer, req.body));
+      const previousRate = Number(job.hourlyRate) || 0;
+      const draft = prepareServiceJob
+        ? await prepareServiceJob(customer, job, serviceJobRequest(customer, req.body), { creating: false })
+        : serviceJobRequest(customer, req.body);
+      const checked = validateServiceJob(draft);
       if (checked.error) return res.status(400).json({ msg: checked.error });
+      checked.value.status = advanceStatus(job.status, checked.value.status, SERVICE_STATUS_FLOW);
       const assigned = issuedNumber(customer, 'job', customer.serviceJobs, 'jobNumber', job.jobNumber);
       if (assigned.error) return res.status(400).json({ msg: assigned.error });
       const chargeLines = await savedChargeLines({
@@ -112,6 +129,20 @@ export function registerCustomerWorkRoutes(app, {
       if (Object.prototype.hasOwnProperty.call(checked.value, 'notes')) job.markModified('notes');
       await customer.save();
       if (onServiceJobSaved) await onServiceJobSaved(customer, job);
+      if (onServiceJobEvent) {
+        const nextRate = Number(job.hourlyRate) || 0;
+        if (previousRate !== nextRate) {
+          await onServiceJobEvent(req, customer, job, {
+            action: 'changed the customer labor rate',
+            detail: `from $${previousRate} to $${nextRate} on ${job.name || 'a job'}`,
+          });
+        } else {
+          await onServiceJobEvent(req, customer, job, {
+            action: 'updated job',
+            detail: job.name || 'a job',
+          });
+        }
+      }
       res.json(job);
     } catch (err) {
       routeError(res, err, 'Error updating service job:');
@@ -133,8 +164,15 @@ export function registerCustomerWorkRoutes(app, {
           userId: req.user.id,
         });
       }
+      const jobName = job.name || 'a job';
       customer.serviceJobs.pull(job._id);
       await customer.save();
+      if (onServiceJobEvent) {
+        await onServiceJobEvent(req, customer, { _id: req.params.jobId, name: jobName }, {
+          action: 'deleted job',
+          detail: jobName,
+        });
+      }
       res.json({ msg: 'Job deleted' });
     } catch (err) {
       routeError(res, err, 'Error deleting service job:');

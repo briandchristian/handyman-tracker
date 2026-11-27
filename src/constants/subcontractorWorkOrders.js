@@ -18,6 +18,8 @@ export {
   isKnownJobType,
   isKnownStatus,
   laborPay,
+  subcontractorLaborCost,
+  subcontractorLaborVariance,
   reconcileVariance,
   normalizeJobType,
   normalizePrincipal,

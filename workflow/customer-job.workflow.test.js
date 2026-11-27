@@ -24,6 +24,7 @@
  */
 
 import request from 'supertest';
+import { bidFieldTones, chargeLineTones, serviceJobFieldTones } from '../server/lib/jobFields.js';
 import {
   resetWorkflowData,
   startWorkflowApp,
@@ -129,6 +130,17 @@ describe('customer job from bid through reconciled books', () => {
       linesTotal: 780,
       quotedAmount: 780,
     });
+    expect(bidFieldTones(bid.body)).toEqual({
+      name: 'done',
+      description: 'done',
+      quoted: 'done',
+      estimatedHours: 'incomplete',
+      hourlyRate: 'done',
+      lines: [
+        { description: 'done', quantity: 'done', estimate: 'done' },
+        { description: 'done', quantity: 'done', estimate: 'done' },
+      ],
+    });
     const bidId = bid.body._id;
 
     const quotedJob = await request(app())
@@ -164,6 +176,24 @@ describe('customer job from bid through reconciled books', () => {
       amountDue: 852.15,
       variance: null,
     });
+    expect(serviceJobFieldTones(quotedJob.body, { timeEntryCount: 0 })).toEqual({
+      name: 'done',
+      laborRate: 'done',
+      scheduledDate: 'done',
+      completedDate: 'incomplete',
+      received: 'incomplete',
+      paidDate: 'incomplete',
+      taxRate: 'done',
+      siteName: 'done',
+      siteAddress: 'done',
+      siteCity: 'done',
+      time: 'incomplete',
+      travel: 'done',
+    });
+    expect(quotedJob.body.chargeLines.map(chargeLineTones)).toEqual([
+      { description: 'done', quantity: 'done', price: 'done', paid: 'incomplete', supplier: 'neutral', sku: 'incomplete' },
+      { description: 'done', quantity: 'done', price: 'done', paid: 'incomplete', supplier: 'neutral', sku: 'incomplete' },
+    ]);
     const jobId = quotedJob.body._id;
 
     const accepted = await request(app())
@@ -318,10 +348,10 @@ describe('customer job from bid through reconciled books', () => {
       billed: 792,
       paid: 0,
       materialCost: 404.5,
-      laborCost: 297.5,
+      laborCost: 0,
       directExpenseCost: 0,
       profit: 387.5,
-      contribution: 90,
+      contribution: 387.5,
       tax: 0,
     });
     expect(inProgress.body.ar.balance).toBe(0);
@@ -521,6 +551,20 @@ describe('customer job from bid through reconciled books', () => {
       variance: 0,
       tax: 73.26,
     });
+    expect(serviceJobFieldTones(collected.body, { timeEntryCount: 0 })).toEqual({
+      name: 'done',
+      laborRate: 'done',
+      scheduledDate: 'done',
+      completedDate: 'done',
+      received: 'done',
+      paidDate: 'done',
+      taxRate: 'done',
+      siteName: 'done',
+      siteAddress: 'done',
+      siteCity: 'done',
+      time: 'missing',
+      travel: 'done',
+    });
 
     const historyAfterPay = await request(app())
       .get(`/api/customers/${customerId}/history`)
@@ -540,11 +584,11 @@ describe('customer job from bid through reconciled books', () => {
       balance: 0,
       partsSold: 792,
       materialCost: 404.5,
-      laborCost: 297.5,
+      laborCost: 0,
       directExpenseCost: 35.15,
-      jobCost: 737.15,
+      jobCost: 439.65,
       profit: 818.26,
-      contribution: 485.61,
+      contribution: 783.11,
       tax: 73.26,
     });
     expect(books.body.ar).toEqual({ billed: 1222.76, paid: 1222.76, balance: 0 });
@@ -552,10 +596,10 @@ describe('customer job from bid through reconciled books', () => {
     expect(books.body.taxCollected).toBe(73.26);
     expect(books.body.direct).toMatchObject({
       materials: 404.5,
-      labor: 297.5,
+      labor: 0,
       expenses: 35.15,
-      laborHours: 3.5,
-      total: 737.15,
+      laborHours: 0,
+      total: 439.65,
     });
     expect(books.body.indirect.byCostCenter).toEqual([
       expect.objectContaining({ code: 'FUEL', expenses: 15, total: 15 }),
@@ -566,8 +610,8 @@ describe('customer job from bid through reconciled books', () => {
       subcontractorIncome: 0,
       sales: 0,
       cogs: 0,
-      contribution: 485.61,
-      overheadRateOnCost: 0.02,
+      contribution: 783.11,
+      overheadRateOnCost: 0.03,
     });
     expect(books.body.checking).toEqual({ uncategorized: 0, suggested: 0 });
   });

@@ -45,13 +45,16 @@ describe('jobParts', () => {
     expect(partSoldTotal(lines)).toBe(50);
   });
 
-  test('a subcontractor work order sends parts to accounting and leaves labor off', () => {
+  test('a subcontractor work order bills principal labor, travel, and parts', () => {
     const job = subcontractorPartsJob({
       principal: 'Brinks',
       workOrderNumber: 'BRK-1',
       siteName: 'Lobby',
-      laborPay: 200,
+      hoursWorked: 4,
+      hourlyRate: 50,
       travelPay: 40,
+      laborCostRate: 35,
+      paidAmount: 276,
       equipmentLines: [
         { description: 'Contact', quantity: 2, cost: 10, sold: 18 },
         { description: 'Tool', quantity: 1, cost: 15, reimbursable: false },
@@ -62,13 +65,18 @@ describe('jobParts', () => {
       jobNumber: 'BRK-1',
       customerName: 'Brinks',
       name: 'Lobby',
-      billAmount: 36,
+      billAmount: 276,
+      laborPay: 200,
+      laborHours: 4,
+      laborCostRate: 35,
+      travelPay: 40,
+      laborRequired: true,
+      paidToDate: 276,
       materials: [
-        { quantity: 2, cost: 10 },
+        { quantity: 2, cost: 10, sold: 18 },
         { quantity: 1, cost: 15 },
       ],
     });
-    expect(job.laborPay).toBeUndefined();
     expect(job._id).toBeUndefined();
     expect(subcontractorPartsJob({ _id: 'wo1', equipmentLines: [{ description: 'Contact', quantity: 1, cost: 8, sold: 15 }] })._id).toBe('wo1');
     expect(subcontractorPartsJob({ equipmentLines: [] })).toBeNull();
@@ -82,17 +90,30 @@ describe('jobParts', () => {
       _id: 'wo2',
       workOrderNumber: 'BRK-2',
       principal: 'Brinks',
+      hoursWorked: 2,
+      hourlyRate: 85,
+      laborCostRate: 35,
+      equipmentLines: [],
+    })).toMatchObject({
+      _id: 'wo2',
+      jobNumber: 'BRK-2',
+      billAmount: 170,
+      laborPay: 170,
+      laborHours: 2,
+      laborCostRate: 35,
+    });
+    expect(subcontractorJobForAccounting({
+      _id: 'wo2',
+      workOrderNumber: 'BRK-2',
+      principal: 'Brinks',
       equipmentLines: [],
     }, { includeWithoutParts: true })).toMatchObject({
       _id: 'wo2',
       jobNumber: 'BRK-2',
       billAmount: 0,
+      laborPay: 0,
+      laborCostRate: null,
     });
-    expect(subcontractorJobForAccounting({
-      _id: 'wo2',
-      workOrderNumber: 'BRK-2',
-      equipmentLines: [],
-    }, { includeWithoutParts: true }).laborPay).toBeUndefined();
   });
 
   test('sync records the purchase and the use and keeps the inventory id', async () => {

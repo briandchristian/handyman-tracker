@@ -13,6 +13,8 @@
  * A pick already on the bid is grayed out the same way and shows how many are on the quote.
  * That bid line's quantity stays editable.
  * A line that already has a description, SKU, quantity, price, or paid amount shows that data until Edit line opens the fields.
+ * A started line stays yellow until description, quantity, price, SKU, and line paid are filled, then green.
+ * Line paid is yellow when blank and green when entered.
  * A blank line starts open so a new job can be typed.
  * The list keeps a dragged order. The dropdown stays in name order.
  * On a phone each quick pick name fills the card and wraps on word boundaries.
@@ -23,7 +25,9 @@
  * Entering Line paid fills Price with that cost plus 30%. A price typed by hand stays until Line paid changes.
  * A bid line can take a quick pick. The price becomes the estimate, and paid stays off the quote.
  * Each bid line can be removed. Removing the last one leaves a blank line.
- * Quoted amount is the sum of each line, quantity times its estimate.
+ * Quoted amount starts as the sum of each line plus estimated hours times the
+ * company hourly rate. A typed amount replaces that sum. Estimated hours and
+ * the rate stay editable on the bid.
  * The money panel shows lines, labor, travel, tax, amount due, quoted, cost so far, received, and balance.
  * A partial receipt is a deposit. The job stays open until the balance is received.
  * While the job is scheduled, accounting counts part prices only. A payment counts the full bill.
@@ -37,15 +41,30 @@
  * A line can be left out of the tax.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { JOB_LABOR_WORK_TYPES, LABOR_WORK_TYPES } from '../constants/laborWorkTypes';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import API_BASE_URL from '../config/api';
 import { PROJECT_WORK_TYPES, DEFAULT_PROJECT_WORK_TYPE } from '../constants/projectWorkTypes';
+import { forwardChoices } from '../../server/lib/jobStatus.js';
+import {
+  bidFieldTones,
+  bidLineTones,
+  fieldToneClass,
+  hoursWorkflowMessage,
+  lineCardTone,
+  lineFieldTone,
+  serviceJobFieldTones,
+  siteForNewJob,
+  siteKey,
+  siteLabel,
+} from '../../server/lib/jobFields.js';
 import {
   BID_STATUSES,
   DEFAULT_BID_STATUS,
   DEFAULT_SERVICE_JOB_STATUS,
   SERVICE_JOB_STATUSES,
+  bidLaborAmount,
   computeServiceJobTotals,
   customerJobMoney,
   customerReceipt,
@@ -55,6 +74,7 @@ import {
   normalizeServiceJobNotes,
   planRollup,
   serviceJobMatchesStatus,
+  suggestedQuotedAmount,
 } from '../constants/customerWork';
 import { formatJobLabel } from '../constants/jobIdentity';
 import { purchaseOrderDraftFromJob } from '../utils/purchaseOrders';
@@ -66,7 +86,7 @@ import {
   readJobDrafts,
   saveJobDraft,
 } from '../utils/jobDraft';
-import { applyQuickPick, applyQuickPickToBid, compareQuickPicks, moveQuickPick, normalizeQuickPick, orderQuickPicks, quickPickAvailability, quickPickLabel, quickPickStock, quickPickUsage } from '../utils/quickPicks';
+import { applyQuickPick, applyQuickPickToBid, compareQuickPicks, inventoryAddForPick, moveQuickPick, normalizeQuickPick, orderQuickPicks, quickPickAvailability, quickPickLabel, quickPickStock, quickPickUsage } from '../utils/quickPicks';
 import { priceFromPaid } from '../utils/linePrice';
 import QuickPickList, { QuickPickName } from './QuickPickList';
 import {
@@ -143,11 +163,12 @@ const emptyLine = () => ({
 const emptyBidLine = () => ({ description: '', quantity: '', estimate: '' });
 
 function emptyJob(customer) {
+  const site = siteForNewJob(customer, customer?.serviceJobs || []);
   return {
     name: '',
-    siteName: '',
-    siteAddress: customer?.address || '',
-    siteCity: '',
+    siteName: site.siteName,
+    siteAddress: site.siteAddress,
+    siteCity: site.siteCity,
     workType: DEFAULT_PROJECT_WORK_TYPE,
     status: DEFAULT_SERVICE_JOB_STATUS,
     scheduledDate: '',
@@ -234,10 +255,31 @@ const emptyBid = () => ({
   name: '',
   description: '',
   status: DEFAULT_BID_STATUS,
-  quotedAmount: '',
+  quotedAmount: 0,
+  quotedEdited: false,
+  estimatedHours: '',
+  hourlyRate: '',
   notes: '',
   lines: [emptyBidLine()],
 });
+
+function bidSuggestedQuote(form) {
+  return suggestedQuotedAmount({
+    lines: form.lines,
+    estimatedHours: form.estimatedHours,
+    hourlyRate: form.hourlyRate,
+  });
+}
+
+function bidFormWithQuote(prev, patch) {
+  const next = { ...prev, ...patch };
+  if (prev.quotedEdited || patch.quotedEdited) return next;
+  return { ...next, quotedAmount: bidSuggestedQuote(next) };
+}
+
+function bidFormWithLines(prev, lines) {
+  return bidFormWithQuote(prev, { lines });
+}
 
 function bidFromRecord(bid) {
   const lines = Array.isArray(bid.lines) && bid.lines.length > 0
@@ -247,11 +289,21 @@ function bidFromRecord(bid) {
       estimate: line.estimate ?? '',
     }))
     : [emptyBidLine()];
+  const estimatedHours = bid.estimatedHours == null || bid.estimatedHours === ''
+    ? ''
+    : bid.estimatedHours;
+  // A stored zero means the company default should fill when the editor opens.
+  const hourlyRate = Number(bid.hourlyRate) > 0 ? bid.hourlyRate : '';
+  const suggested = suggestedQuotedAmount({ lines, estimatedHours, hourlyRate });
+  const stored = bid.quotedAmount ?? '';
   return {
     name: bid.name || '',
     description: bid.description || '',
     status: bid.status || DEFAULT_BID_STATUS,
-    quotedAmount: bid.quotedAmount ?? '',
+    estimatedHours,
+    hourlyRate,
+    quotedAmount: stored === '' ? suggested : stored,
+    quotedEdited: stored !== '' && Number(stored) !== suggested,
     notes: bid.notes || '',
     lines,
   };
@@ -259,6 +311,17 @@ function bidFromRecord(bid) {
 
 const fieldClass = 'field';
 const compactFieldClass = 'w-full p-2 border border-slate-300 rounded bg-white text-slate-900';
+
+function withFieldTone(tone) {
+  const toneClass = fieldToneClass(tone);
+  return toneClass ? `${fieldClass} ${toneClass}` : fieldClass;
+}
+
+function cuedCompact(tone) {
+  const toneClass = fieldToneClass(tone);
+  if (!toneClass) return compactFieldClass;
+  return `w-full p-2 border rounded text-slate-900 ${toneClass}`;
+}
 
 function JobField({ label, htmlFor, className = '', children }) {
   return (
@@ -316,6 +379,9 @@ function JobMoneyPanel({
   onTaxRate,
   onPaid,
   onPaidDate,
+  receivedTone = 'neutral',
+  paidDateTone = 'neutral',
+  taxRateTone = 'neutral',
 }) {
   return (
     <section
@@ -332,13 +398,13 @@ function JobMoneyPanel({
       {editing ? (
         <div className="mt-4 grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-3">
           <JobField label="Tax rate (%)" htmlFor="job-tax-rate">
-            <input id="job-tax-rate" type="number" min="0" step="0.01" value={taxRate} onChange={(event) => onTaxRate(event.target.value)} className={`${fieldClass} min-w-0 max-w-full`} />
+            <input id="job-tax-rate" type="number" min="0" step="0.01" value={taxRate} onChange={(event) => onTaxRate(event.target.value)} className={`${withFieldTone(taxRateTone)} min-w-0 max-w-full`} />
           </JobField>
           <JobField label="Received" htmlFor="job-paid">
-            <input id="job-paid" type="number" min="0" step="0.01" value={paidAmount} onChange={(event) => onPaid(event.target.value)} className={`${fieldClass} min-w-0 max-w-full`} />
+            <input id="job-paid" type="number" min="0" step="0.01" value={paidAmount} onChange={(event) => onPaid(event.target.value)} className={`${withFieldTone(receivedTone)} min-w-0 max-w-full`} />
           </JobField>
           <JobField label="Paid date" htmlFor="job-paid-date">
-            <input id="job-paid-date" type="date" value={paidDate} onChange={(event) => onPaidDate(event.target.value)} className={`${fieldClass} min-w-0 max-w-full`} />
+            <input id="job-paid-date" type="date" value={paidDate} onChange={(event) => onPaidDate(event.target.value)} className={`${withFieldTone(paidDateTone)} min-w-0 max-w-full`} />
           </JobField>
         </div>
       ) : null}
@@ -383,6 +449,7 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
   const [openLines, setOpenLines] = useState(() => seeded?.openLines || editableLineIndexes(emptyJob(customer).chargeLines));
   const [editingJobId, setEditingJobId] = useState(() => seeded?.editingJobId ?? null);
   const baselineRef = useRef(seeded?.baseline || '');
+  const ignoreDraftWrites = useRef(false);
   const [jobError, setJobError] = useState('');
   const [jobNotice, setJobNotice] = useState(initialSaveNotice);
   const [bidNotice, setBidNotice] = useState('');
@@ -401,6 +468,13 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
   const [quickPickLineNotice, setQuickPickLineNotice] = useState(null);
   const [lineSuppliers, setLineSuppliers] = useState([]);
   const [inventoryItems, setInventoryItems] = useState([]);
+  const [jobTime, setJobTime] = useState([]);
+  const [timeForm, setTimeForm] = useState({
+    date: new Date().toISOString().slice(0, 10),
+    hours: '',
+    workType: 'install',
+  });
+  const [timeError, setTimeError] = useState('');
 
   const [bidEditor, setBidEditor] = useState(() => (
     sectionIsOpen(sectionToggleKey(pathname, 'New bid')) ? 'new' : null
@@ -408,6 +482,76 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
   const [bidForm, setBidForm] = useState(emptyBid);
   const [bidError, setBidError] = useState('');
   const [monitoringByBid, setMonitoringByBid] = useState({});
+
+  useEffect(() => {
+    if (!editingJobId || !customer?._id) return undefined;
+    let cancelled = false;
+    axios.get(
+      `${API_BASE_URL}/api/labor-entries?customerId=${customer._id}&projectId=${editingJobId}`,
+      auth,
+    ).then((res) => {
+      if (!cancelled) setJobTime(Array.isArray(res.data) ? res.data : []);
+    }).catch(() => {
+      if (!cancelled) setJobTime([]);
+    });
+    return () => { cancelled = true; };
+  }, [editingJobId, customer?._id]);
+
+  useEffect(() => {
+    if (editingJobId || jobForm.hourlyRate !== '') return undefined;
+    let cancelled = false;
+    axios.get(`${API_BASE_URL}/api/settings/company-labor`, auth).then((res) => {
+      if (cancelled || res.data?.customerLaborRate == null) return;
+      setJobForm((prev) => {
+        if (prev.hourlyRate !== '') return prev;
+        const next = { ...prev, hourlyRate: res.data.customerLaborRate };
+        if (baselineRef.current === JSON.stringify(prev)) baselineRef.current = JSON.stringify(next);
+        return next;
+      });
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [editingJobId, customer?._id]);
+
+  useEffect(() => {
+    if (!bidEditor) return undefined;
+    let cancelled = false;
+    axios.get(`${API_BASE_URL}/api/settings/company-labor`, auth).then((res) => {
+      if (cancelled || res.data?.customerLaborRate == null) return;
+      setBidForm((prev) => {
+        if (prev.hourlyRate !== '' && prev.hourlyRate != null) return prev;
+        return bidFormWithQuote(prev, { hourlyRate: res.data.customerLaborRate });
+      });
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [bidEditor, customer?._id]);
+
+  const saveJobTime = async () => {
+    if (!editingJobId) return;
+    const hours = Number(timeForm.hours);
+    if (!timeForm.date || !Number.isFinite(hours) || hours <= 0) {
+      setTimeError('Enter a date and hours, then choose Add hours. Saved hours stay in the list above.');
+      return;
+    }
+    setTimeError('');
+    try {
+      await axios.post(`${API_BASE_URL}/api/labor-entries`, {
+        date: timeForm.date,
+        hours: Number(timeForm.hours),
+        workType: timeForm.workType,
+        customerId: customer._id,
+        projectId: editingJobId,
+      }, auth);
+      setTimeForm((prev) => ({ ...prev, hours: '' }));
+      const res = await axios.get(
+        `${API_BASE_URL}/api/labor-entries?customerId=${customer._id}&projectId=${editingJobId}`,
+        auth,
+      );
+      setJobTime(Array.isArray(res.data) ? res.data : []);
+      await onSaved();
+    } catch (err) {
+      setTimeError(err.response?.data?.msg || 'Failed to save hours');
+    }
+  };
 
   const visibleJobs = useMemo(
     () => jobs.filter((job) => serviceJobMatchesStatus(job, statusFilter)),
@@ -481,6 +625,10 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
 
   useEffect(() => {
     if (!jobPage) return undefined;
+    if (ignoreDraftWrites.current) {
+      clearJobDraft(customer._id, jobPage.jobId);
+      return undefined;
+    }
     const dirty = JSON.stringify(jobForm) !== baselineRef.current;
     saveJobDraft({
       customerId: customer._id,
@@ -494,6 +642,17 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
   }, [jobPage, jobForm, openLines, customer, pageLabel]);
 
   const liveTotals = useMemo(() => computeServiceJobTotals(jobForm), [jobForm]);
+  const fieldTones = useMemo(
+    () => serviceJobFieldTones(jobForm, { timeEntryCount: jobTime.length }),
+    [jobForm, jobTime.length],
+  );
+  const knownSitesForCustomer = useMemo(
+    () => siteForNewJob(customer, jobs).sites,
+    [customer, jobs],
+  );
+  const unsavedDrafts = jobPage
+    ? []
+    : readJobDrafts().filter((draft) => String(draft.customerId) === String(customer._id));
   const livePaid = jobForm.paidAmount === '' || jobForm.paidAmount == null ? null : (Number(jobForm.paidAmount) || 0);
   const liveBalance = Math.round((liveTotals.amountDue - (livePaid || 0)) * 100) / 100;
   const formBid = (bids || []).find((bid) => jobForm.bidId && String(bid._id) === String(jobForm.bidId));
@@ -515,7 +674,7 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
     if (!pick) return;
     setBidForm((prev) => {
       if (quickPickUsage(pick, prev.lines, { place: 'bid' }).used) return prev;
-      return { ...prev, lines: applyQuickPickToBid(prev.lines, pick) };
+      return bidFormWithLines(prev, applyQuickPickToBid(prev.lines, pick));
     });
   };
 
@@ -546,16 +705,14 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
   };
 
   const addPickToInventory = async (pick) => {
+    const action = inventoryAddForPick(pick, inventoryItems);
+    if (!action) return;
     setQuickPickMessage('');
     try {
-      await axios.post(`${API_BASE_URL}/api/inventory`, {
-        name: String(pick.description || pick.sku || '').trim(),
-        sku: String(pick.sku || '').trim(),
-        description: pick.description || '',
-        currentStock: 0,
-        lastPrice: Number(pick.paid) || 0,
-        unit: 'each',
-      }, auth);
+      const url = action.kind === 'stock'
+        ? `${API_BASE_URL}/api/inventory/${action.itemId}/stock`
+        : `${API_BASE_URL}/api/inventory`;
+      await axios.post(url, action.body, auth);
       const res = await axios.get(`${API_BASE_URL}/api/inventory`, auth);
       setInventoryItems(Array.isArray(res.data) ? res.data : []);
       setQuickPickMessage(`${pick.description || pick.sku} added to inventory`);
@@ -680,6 +837,7 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
   const discardJob = () => {
     const dirty = Boolean(jobPage) && JSON.stringify(jobForm) !== baselineRef.current;
     if (dirty && !window.confirm('Discard unsaved changes?')) return;
+    ignoreDraftWrites.current = true;
     if (jobPage) {
       clearJobDraft(customer._id, jobPage.jobId);
       navigate(`/customers/${customer._id}`);
@@ -694,8 +852,16 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
       .filter((draft) => jobDraftKey(draft.customerId, draft.jobId) !== nextKey)
       .sort((left, right) => (right.updatedAt || 0) - (left.updatedAt || 0));
     if (blocking.length) {
-      const label = blocking[0].label || 'Another job';
-      if (!window.confirm(`${label} has unsaved changes. Open this job anyway?`)) return;
+      const draft = blocking[0];
+      const label = draft.label || 'Another job';
+      const onThisCustomer = String(draft.customerId) === String(customer._id);
+      const listed = jobs.some((job) => String(job._id) === String(draft.jobId));
+      const where = !onThisCustomer
+        ? `${label} is unsaved on another customer.`
+        : !listed
+          ? `${label} has unsaved changes and is not in the saved jobs.`
+          : `${label} has unsaved changes.`;
+      if (!window.confirm(`${where} Open this job anyway?`)) return;
     }
     navigate(jobPagePath(customer._id, jobId), { state: { customer } });
   };
@@ -871,10 +1037,8 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
   const saveBid = async (event) => {
     event.preventDefault();
     setBidError('');
-    const payload = {
-      ...bidForm,
-      quotedAmount: bidLinesTotal(bidForm.lines),
-    };
+    const payload = { ...bidForm };
+    delete payload.quotedEdited;
     try {
       if (bidEditor && bidEditor !== 'new') {
         await axios.put(`${API_BASE_URL}/api/customers/${customer._id}/bids/${bidEditor}`, payload, auth);
@@ -942,18 +1106,18 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
   };
 
   const updateBidLine = (index, field, value) => {
-    setBidForm((prev) => ({
-      ...prev,
-      lines: prev.lines.map((line, lineIndex) => (
+    setBidForm((prev) => bidFormWithLines(
+      prev,
+      prev.lines.map((line, lineIndex) => (
         lineIndex === index ? { ...line, [field]: value } : line
-      )),
-    }));
+      ))
+    ));
   };
 
   const removeBidLine = (index) => {
     setBidForm((prev) => {
       const lines = prev.lines.filter((_, lineIndex) => lineIndex !== index);
-      return { ...prev, lines: lines.length ? lines : [emptyBidLine()] };
+      return bidFormWithLines(prev, lines.length ? lines : [emptyBidLine()]);
     });
   };
 
@@ -976,6 +1140,27 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
         <MoneyFigure label="Paid" value={money(customerMoney.paid)} />
         <MoneyFigure label="Balance" value={signedMoney(customerMoney.balance)} emphasis />
       </section>
+
+      {unsavedDrafts.length > 0 ? (
+        <div className="space-y-3" aria-label="Unsaved jobs">
+          {unsavedDrafts.map((draft) => {
+            const listed = jobs.some((job) => String(job._id) === String(draft.jobId));
+            return (
+              <article key={jobDraftKey(draft.customerId, draft.jobId)} data-testid={`unsaved-job-${draft.jobId}`} className="rounded-2xl border border-yellow-300 bg-yellow-100 p-4">
+                <h3 className="font-semibold">Unsaved: {draft.label}</h3>
+                <p className="text-sm text-yellow-950">
+                  {listed
+                    ? 'This saved job still has edits in this browser.'
+                    : 'This job has not been saved, so it is not in the list below.'}
+                </p>
+                <Link to={jobPagePath(draft.customerId, draft.jobId)} className="font-semibold text-yellow-950 underline">
+                  Open unsaved job
+                </Link>
+              </article>
+            );
+          })}
+        </div>
+      ) : null}
 
       <SectionToggle title="Jobs">
         {planSummaries.length > 0 ? (
@@ -1171,12 +1356,15 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
             paidAmount={jobForm.paidAmount}
             paidDate={jobForm.paidDate}
             onTaxRate={(value) => updateJob('taxRate', value)}
+            taxRateTone={fieldTones.taxRate}
             onPaid={(value) => updateJob('paidAmount', value)}
             onPaidDate={(value) => updateJob('paidDate', value)}
+            receivedTone={fieldTones.received}
+            paidDateTone={fieldTones.paidDate}
           />
           <JobSection title="Job">
             <JobField label="Job name" htmlFor="job-name">
-              <input id="job-name" value={jobForm.name} onChange={(event) => updateJob('name', event.target.value)} className={fieldClass} />
+              <input id="job-name" value={jobForm.name} onChange={(event) => updateJob('name', event.target.value)} className={withFieldTone(fieldTones.name)} />
             </JobField>
             <div className="grid gap-3 md:grid-cols-2">
               <JobField label="Work type" htmlFor="job-work-type">
@@ -1188,7 +1376,10 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
               </JobField>
               <JobField label="Ticket status" htmlFor="job-status">
                 <select id="job-status" value={jobForm.status} onChange={(event) => updateJob('status', event.target.value)} className={fieldClass}>
-                  {SERVICE_JOB_STATUSES.map((status) => (
+                  {forwardChoices(
+                    SERVICE_JOB_STATUSES,
+                    editingJobId ? (jobs.find((job) => String(job._id) === String(editingJobId))?.status || '') : '',
+                  ).map((status) => (
                     <option key={status.value} value={status.value}>{status.label}</option>
                   ))}
                 </select>
@@ -1205,15 +1396,40 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
           </JobSection>
 
           <JobSection title="Site">
+            {!editingJobId && knownSitesForCustomer.length > 1 ? (
+              <JobField label="Saved site" htmlFor="job-saved-site">
+                <select
+                  id="job-saved-site"
+                  value={knownSitesForCustomer.some((site) => siteKey(site) === siteKey(jobForm)) ? siteKey(jobForm) : ''}
+                  onChange={(event) => {
+                    const site = knownSitesForCustomer.find((item) => siteKey(item) === event.target.value);
+                    if (!site) return;
+                    setJobNotice('');
+                    setJobForm((prev) => ({
+                      ...prev,
+                      siteName: site.siteName,
+                      siteAddress: site.siteAddress,
+                      siteCity: site.siteCity,
+                    }));
+                  }}
+                  className={fieldClass}
+                >
+                  <option value="">Choose a site</option>
+                  {knownSitesForCustomer.map((site) => (
+                    <option key={siteKey(site)} value={siteKey(site)}>{siteLabel(site)}</option>
+                  ))}
+                </select>
+              </JobField>
+            ) : null}
             <JobField label="Site name" htmlFor="job-site">
-              <input id="job-site" value={jobForm.siteName} onChange={(event) => updateJob('siteName', event.target.value)} className={fieldClass} />
+              <input id="job-site" value={jobForm.siteName} onChange={(event) => updateJob('siteName', event.target.value)} className={withFieldTone(fieldTones.siteName)} />
             </JobField>
             <div className="grid gap-3 md:grid-cols-2">
               <JobField label="Site address" htmlFor="job-address">
-                <input id="job-address" value={jobForm.siteAddress} onChange={(event) => updateJob('siteAddress', event.target.value)} className={fieldClass} />
+                <input id="job-address" value={jobForm.siteAddress} onChange={(event) => updateJob('siteAddress', event.target.value)} className={withFieldTone(fieldTones.siteAddress)} />
               </JobField>
               <JobField label="City" htmlFor="job-city">
-                <input id="job-city" value={jobForm.siteCity} onChange={(event) => updateJob('siteCity', event.target.value)} className={fieldClass} />
+                <input id="job-city" value={jobForm.siteCity} onChange={(event) => updateJob('siteCity', event.target.value)} className={withFieldTone(fieldTones.siteCity)} />
               </JobField>
             </div>
           </JobSection>
@@ -1221,23 +1437,63 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
           <JobSection title="Schedule">
             <div className="grid gap-3 md:grid-cols-2">
               <JobField label="Scheduled date" htmlFor="job-scheduled">
-                <input id="job-scheduled" type="date" value={jobForm.scheduledDate} onChange={(event) => updateJob('scheduledDate', event.target.value)} className={fieldClass} />
+                <input id="job-scheduled" type="date" value={jobForm.scheduledDate} onChange={(event) => updateJob('scheduledDate', event.target.value)} className={withFieldTone(fieldTones.scheduledDate)} />
               </JobField>
               <JobField label="Completed date" htmlFor="job-completed">
-                <input id="job-completed" type="date" value={jobForm.completedDate} onChange={(event) => updateJob('completedDate', event.target.value)} className={fieldClass} />
+                <input id="job-completed" type="date" value={jobForm.completedDate} onChange={(event) => updateJob('completedDate', event.target.value)} className={withFieldTone(fieldTones.completedDate)} />
               </JobField>
             </div>
             <div className="grid gap-3 md:grid-cols-3">
-              <JobField label="Hours worked" htmlFor="job-hours">
-                <input id="job-hours" type="number" min="0" step="0.25" value={jobForm.hoursWorked} onChange={(event) => updateJob('hoursWorked', event.target.value)} className={fieldClass} />
+              <JobField label="Billable hours" htmlFor="job-hours">
+                <input id="job-hours" type="text" readOnly value={jobForm.hoursWorked === '' ? '0' : jobForm.hoursWorked} className={withFieldTone(fieldTones.time)} />
               </JobField>
-              <JobField label="Hourly rate" htmlFor="job-rate">
-                <input id="job-rate" type="number" min="0" step="0.01" value={jobForm.hourlyRate} onChange={(event) => updateJob('hourlyRate', event.target.value)} className={fieldClass} />
+              <JobField label="Customer labor rate" htmlFor="job-rate">
+                <input id="job-rate" type="number" min="0" step="0.01" value={jobForm.hourlyRate} onChange={(event) => updateJob('hourlyRate', event.target.value)} className={withFieldTone(fieldTones.laborRate)} />
               </JobField>
               <JobField label="Travel" htmlFor="job-travel">
-                <input id="job-travel" type="number" min="0" step="0.01" value={jobForm.travelPay} onChange={(event) => updateJob('travelPay', event.target.value)} className={fieldClass} />
+                <input id="job-travel" type="number" min="0" step="0.01" value={jobForm.travelPay} onChange={(event) => updateJob('travelPay', event.target.value)} className={withFieldTone(fieldTones.travel)} />
               </JobField>
             </div>
+            <p className="text-sm text-slate-600">Billable hours come from the time log. Warranty hours cost the company and are not billed. Travel stays a flat amount. Red is missing. Yellow is not completed. Green is filled in and done.</p>
+            {editingJobId ? (
+              <div className="space-y-3">
+                <p className="text-sm font-medium text-slate-800">Time on this job</p>
+                <p className="text-sm text-slate-600">Add hours saves the next entry. Leave Date and Hours empty when you save the job.</p>
+                <p data-testid="job-time-status" className={`rounded px-2 py-1 text-sm ${fieldToneClass(fieldTones.time)}`}>
+                  {fieldTones.time === 'done' ? 'Hours are logged.' : hoursWorkflowMessage(fieldTones.time)}
+                </p>
+                {jobTime.length === 0 ? null : (
+                  <ul className="space-y-1 text-sm text-slate-800">
+                    {jobTime.map((entry) => (
+                      <li key={entry._id}>
+                        {entry.hours} hrs · {LABOR_WORK_TYPES.find((type) => type.value === entry.workType)?.label || entry.workType}
+                        {entry.userId?.username ? ` · ${entry.userId.username}` : ''}
+                        {entry.hourlyCost == null ? '' : ` · $${Number(entry.hourlyCost).toFixed(2)}/hr`}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <div className="grid gap-3 md:grid-cols-4">
+                  <JobField label="Date" htmlFor="job-time-date">
+                    <input id="job-time-date" type="date" value={timeForm.date} onChange={(event) => setTimeForm({ ...timeForm, date: event.target.value })} className={fieldClass} />
+                  </JobField>
+                  <JobField label="Hours" htmlFor="job-time-hours">
+                    <input id="job-time-hours" type="number" min="0.25" step="0.25" value={timeForm.hours} onChange={(event) => setTimeForm({ ...timeForm, hours: event.target.value })} className={fieldClass} />
+                  </JobField>
+                  <JobField label="Work type" htmlFor="job-time-type">
+                    <select id="job-time-type" value={timeForm.workType} onChange={(event) => setTimeForm({ ...timeForm, workType: event.target.value })} className={fieldClass}>
+                      {JOB_LABOR_WORK_TYPES.map((value) => (
+                        <option key={value} value={value}>{LABOR_WORK_TYPES.find((type) => type.value === value)?.label || value}</option>
+                      ))}
+                    </select>
+                  </JobField>
+                  <div className="flex items-end">
+                    <button type="button" className="btn-staff" onClick={saveJobTime}>Add hours</button>
+                  </div>
+                </div>
+                {timeError ? <p role="alert" className="text-red-700">{timeError}</p> : null}
+              </div>
+            ) : null}
           </JobSection>
 
           <JobSection title="Lines">
@@ -1310,7 +1566,7 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
                       >
                         Add to line
                       </button>
-                      {stock.status === 'missing' ? (
+                      {inventoryAddForPick(pick, inventoryItems) ? (
                         <button type="button" className="btn-row btn-row-accent" onClick={() => addPickToInventory(pick)}>
                           Add to inventory
                         </button>
@@ -1327,8 +1583,16 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
             {jobForm.chargeLines.map((line, index) => {
               const editingLine = openLines.has(index);
               const summary = lineSummary(line);
+              const lineTone = lineCardTone(line);
+              const lineClass = lineTone === 'missing'
+                ? 'border-red-300 bg-red-100'
+                : lineTone === 'incomplete'
+                  ? 'border-yellow-300 bg-yellow-100'
+                  : lineTone === 'done'
+                    ? 'border-emerald-600 bg-emerald-200'
+                    : 'border-emerald-200 bg-white';
               return (
-              <div key={`charge-${index}`} data-testid={`job-line-${index}`} className="space-y-3 rounded-2xl border border-emerald-200 bg-white p-4 shadow-md">
+              <div key={`charge-${index}`} data-testid={`job-line-${index}`} className={`space-y-3 rounded-2xl border p-4 shadow-md ${lineClass}`}>
                 {editingLine ? null : (
                   <>
                     <div>
@@ -1348,20 +1612,20 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
                 {editingLine ? (
                 <>
                 <JobField label="Line description" htmlFor={`charge-desc-${index}`}>
-                  <input id={`charge-desc-${index}`} value={line.description} onChange={(event) => updateCharge(index, 'description', event.target.value)} className={fieldClass} />
+                  <input id={`charge-desc-${index}`} value={line.description} onChange={(event) => updateCharge(index, 'description', event.target.value)} className={withFieldTone(lineFieldTone(line, 'description'))} />
                 </JobField>
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                   <JobField label="SKU" htmlFor={`charge-sku-${index}`}>
-                    <input id={`charge-sku-${index}`} value={line.sku || ''} onChange={(event) => updateCharge(index, 'sku', event.target.value)} className={fieldClass} />
+                    <input id={`charge-sku-${index}`} value={line.sku || ''} onChange={(event) => updateCharge(index, 'sku', event.target.value)} className={withFieldTone(lineFieldTone(line, 'sku'))} />
                   </JobField>
                   <JobField label="Line quantity" htmlFor={`charge-qty-${index}`}>
-                    <input id={`charge-qty-${index}`} type="number" min="0" step="1" value={line.quantity} onChange={(event) => updateCharge(index, 'quantity', event.target.value)} className={fieldClass} />
+                    <input id={`charge-qty-${index}`} type="number" min="0" step="1" value={line.quantity} onChange={(event) => updateCharge(index, 'quantity', event.target.value)} className={withFieldTone(lineFieldTone(line, 'quantity'))} />
                   </JobField>
                   <JobField label="Price" htmlFor={`charge-price-${index}`}>
-                    <input id={`charge-price-${index}`} type="number" min="0" step="0.01" value={line.price} onChange={(event) => updateCharge(index, 'price', event.target.value)} className={fieldClass} />
+                    <input id={`charge-price-${index}`} type="number" min="0" step="0.01" value={line.price} onChange={(event) => updateCharge(index, 'price', event.target.value)} className={withFieldTone(lineFieldTone(line, 'price'))} />
                   </JobField>
                   <JobField label="Line paid" htmlFor={`charge-paid-${index}`}>
-                    <input id={`charge-paid-${index}`} type="number" min="0" step="0.01" value={line.paid ?? ''} onChange={(event) => updateCharge(index, 'paid', event.target.value)} className={fieldClass} />
+                    <input id={`charge-paid-${index}`} type="number" min="0" step="0.01" value={line.paid ?? ''} onChange={(event) => updateCharge(index, 'paid', event.target.value)} className={withFieldTone(lineFieldTone(line, 'paid'))} />
                   </JobField>
                 </div>
                 <label className="inline-flex items-center gap-2 text-sm font-medium text-slate-700">
@@ -1392,7 +1656,7 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
                         id={`charge-supplier-${index}`}
                         value={line.supplierId || ''}
                         onChange={(event) => updateCharge(index, 'supplierId', event.target.value)}
-                        className={fieldClass}
+                        className={withFieldTone(lineFieldTone(line, 'supplier'))}
                       >
                         <option value="">Choose a supplier</option>
                         {lineSuppliers.map((supplier) => (
@@ -1490,6 +1754,11 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
                     <p className="text-sm text-slate-600">Quoted</p>
                     <p className="text-lg font-semibold">{money(quotedAmountForBid(bid))}</p>
                     <p className="text-sm text-slate-600">Lines {money(bid.linesTotal ?? bidLinesTotal(bid.lines))}</p>
+                    {Number(bid.estimatedHours) > 0 ? (
+                      <p className="text-sm text-slate-600">
+                        Est. hours {Number(bid.estimatedHours)} · Labor {money(bidLaborAmount(bid))}
+                      </p>
+                    ) : null}
                     <div className="flex flex-wrap gap-2 sm:justify-end mt-2">
                       <button type="button" className="btn-row btn-row-primary" onClick={() => generateCustomerBid(bid)}>Generate bid</button>
                       <button type="button" className="btn-row btn-row-secondary" onClick={() => importBidIntoJob(bid)}>Import into job</button>
@@ -1530,7 +1799,7 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
             {bidError ? <p role="alert" className="text-red-700 mb-3">{bidError}</p> : null}
             <AlignedFormGrid className="mb-3">
               <AlignedFormField label="Bid name" htmlFor="bid-name" className="col-span-12 md:col-span-5">
-                <input id="bid-name" value={bidForm.name} onChange={(event) => setBidForm({ ...bidForm, name: event.target.value })} className={compactFieldClass} />
+                <input id="bid-name" value={bidForm.name} onChange={(event) => setBidForm({ ...bidForm, name: event.target.value })} className={cuedCompact(bidFieldTones(bidForm).name)} />
               </AlignedFormField>
               <AlignedFormField label="Bid status" htmlFor="bid-status" className="col-span-12 md:col-span-3">
                 <select id="bid-status" value={bidForm.status} onChange={(event) => setBidForm({ ...bidForm, status: event.target.value })} className={compactFieldClass}>
@@ -1543,15 +1812,53 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
                 <input
                   id="bid-quoted"
                   type="number"
-                  readOnly
-                  value={bidLinesTotal(bidForm.lines)}
-                  className={`${compactFieldClass} bg-slate-50`}
+                  min="0"
+                  step="0.01"
+                  value={bidForm.quotedAmount}
+                  onChange={(event) => setBidForm({
+                    ...bidForm,
+                    quotedAmount: event.target.value,
+                    quotedEdited: true,
+                  })}
+                  className={cuedCompact(bidFieldTones(bidForm).quoted)}
+                />
+              </AlignedFormField>
+              <AlignedFormField label="Estimated hours" htmlFor="bid-hours" className="col-span-6 md:col-span-2">
+                <input
+                  id="bid-hours"
+                  type="number"
+                  min="0"
+                  step="0.25"
+                  value={bidForm.estimatedHours}
+                  onChange={(event) => setBidForm((prev) => bidFormWithQuote(prev, {
+                    estimatedHours: event.target.value,
+                  }))}
+                  className={cuedCompact(bidFieldTones(bidForm).estimatedHours)}
+                />
+              </AlignedFormField>
+              <AlignedFormField label="Hourly rate" htmlFor="bid-rate" className="col-span-6 md:col-span-2">
+                <input
+                  id="bid-rate"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={bidForm.hourlyRate}
+                  onChange={(event) => setBidForm((prev) => bidFormWithQuote(prev, {
+                    hourlyRate: event.target.value,
+                  }))}
+                  className={cuedCompact(bidFieldTones(bidForm).hourlyRate)}
                 />
               </AlignedFormField>
               <AlignedFormField label="Description" htmlFor="bid-description" className="col-span-12">
-                <input id="bid-description" value={bidForm.description} onChange={(event) => setBidForm({ ...bidForm, description: event.target.value })} className={compactFieldClass} />
+                <input id="bid-description" value={bidForm.description} onChange={(event) => setBidForm({ ...bidForm, description: event.target.value })} className={cuedCompact(bidFieldTones(bidForm).description)} />
               </AlignedFormField>
             </AlignedFormGrid>
+            {Number(bidForm.estimatedHours) > 0 || Number(bidForm.hourlyRate) > 0 ? (
+              <p className="mb-3 text-sm text-slate-600">
+                Labor {money(bidLaborAmount(bidForm))}
+                {bidForm.quotedEdited ? ' · Quoted amount was typed by hand' : ' · Included in quoted amount'}
+              </p>
+            ) : null}
             <p className="mb-2 text-sm leading-relaxed text-slate-600">
               Add to line fills an empty bid line, or adds another line when this one already has a different part.
               A part already on this bid is grayed out and shows how many are on the quote.
@@ -1611,16 +1918,18 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
                 };
               }}
             </QuickPickList>
-            {bidForm.lines.map((line, index) => (
+            {bidForm.lines.map((line, index) => {
+              const bidLine = bidLineTones(line);
+              return (
               <AlignedFormGrid key={`bid-line-${index}`} className="mb-2">
                 <AlignedFormField label="Bid line description" htmlFor={`bid-line-desc-${index}`} className="col-span-12 md:col-span-6">
-                  <input id={`bid-line-desc-${index}`} value={line.description} onChange={(event) => updateBidLine(index, 'description', event.target.value)} className={compactFieldClass} />
+                  <input id={`bid-line-desc-${index}`} value={line.description} onChange={(event) => updateBidLine(index, 'description', event.target.value)} className={cuedCompact(bidLine.description)} />
                 </AlignedFormField>
                 <AlignedFormField label="Bid quantity" htmlFor={`bid-line-qty-${index}`} className="col-span-6 md:col-span-2">
-                  <input id={`bid-line-qty-${index}`} type="number" min="0" step="1" value={line.quantity} onChange={(event) => updateBidLine(index, 'quantity', event.target.value)} className={compactFieldClass} />
+                  <input id={`bid-line-qty-${index}`} type="number" min="0" step="1" value={line.quantity} onChange={(event) => updateBidLine(index, 'quantity', event.target.value)} className={cuedCompact(bidLine.quantity)} />
                 </AlignedFormField>
                 <AlignedFormField label="Estimate" htmlFor={`bid-line-est-${index}`} className="col-span-6 md:col-span-2">
-                  <input id={`bid-line-est-${index}`} type="number" min="0" step="0.01" value={line.estimate} onChange={(event) => updateBidLine(index, 'estimate', event.target.value)} className={compactFieldClass} />
+                  <input id={`bid-line-est-${index}`} type="number" min="0" step="0.01" value={line.estimate} onChange={(event) => updateBidLine(index, 'estimate', event.target.value)} className={cuedCompact(bidLine.estimate)} />
                 </AlignedFormField>
                 <div className="col-span-12 flex items-end justify-end md:col-span-2">
                   <button type="button" className="btn-row btn-row-danger" onClick={() => removeBidLine(index)}>
@@ -1628,11 +1937,12 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
                   </button>
                 </div>
               </AlignedFormGrid>
-            ))}
+              );
+            })}
             <button
               type="button"
               className="btn-secondary mb-3"
-              onClick={() => setBidForm((prev) => ({ ...prev, lines: [...prev.lines, emptyBidLine()] }))}
+              onClick={() => setBidForm((prev) => bidFormWithLines(prev, [...prev.lines, emptyBidLine()]))}
             >
               Add bid line
             </button>

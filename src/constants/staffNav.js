@@ -14,12 +14,19 @@ export const STAFF_NAV_ITEMS = [
   { name: 'Orders', menuName: 'Purchase Orders', path: '/purchase-orders', icon: '📋', primary: true },
   { name: 'Accounting', path: '/accounting', icon: '💵', primary: true },
   { name: 'Part price', path: '/inventory#adi-price', icon: '💲' },
+  { name: 'Quick picks', path: '/quick-picks', icon: '⚡' },
   { name: 'Suppliers', path: '/suppliers', icon: '🏪' },
   { name: 'Subcontractor', path: '/subcontractor', icon: '🛠️' },
   { name: 'History', menuName: 'Installation History', path: '/installation-history', icon: '📜' },
-  { name: 'Users', path: '/admin/users', icon: '👤' },
-  { name: 'Bid alerts', path: '/admin/bid-alerts', icon: '✉️' },
+  { name: 'Users', path: '/admin/users', icon: '👤', adminOnly: true },
+  { name: 'Bid alerts', path: '/admin/bid-alerts', icon: '✉️', adminOnly: true },
 ];
+
+/** Staff work the job. Users and bid alerts stay with an admin. */
+export function staffNavItemsFor(role) {
+  if (role === 'staff') return STAFF_NAV_ITEMS.filter((item) => !item.adminOnly);
+  return STAFF_NAV_ITEMS;
+}
 
 /** Phone menu uses the longer label. The desktop bar uses the short one. */
 export function staffNavLabel(item, { compact = false } = {}) {

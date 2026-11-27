@@ -13,8 +13,14 @@ import {
   moveQuickPick,
   orderQuickPicks,
   compareQuickPicks,
+  inventoryAddForPick,
+  inventoryQuantityChange,
+  inventoryOnQuickPickList,
+  inventoryRecordFromQuickPick,
   matchingQuickPick,
   normalizeQuickPick,
+  picksMissingFromInventory,
+  quickPickFromInventory,
   quickPickAvailability,
   quickPickLabel,
   quickPickStock,
@@ -66,6 +72,108 @@ describe('quick picks', () => {
       { _id: 'plain', description: 'Service call', sku: '', price: 85, paid: null },
     ];
     expect(matchingQuickPick(saved, { description: 'service call', sku: '' })?._id).toBe('plain');
+  });
+
+  test('builds a quick pick from an inventory item using cost plus 30 percent', () => {
+    expect(quickPickFromInventory({
+      name: 'Door contact',
+      sku: 'DC-1',
+      lastPrice: 13.92,
+      currentStock: 4,
+    })).toEqual({
+      description: 'Door contact',
+      sku: 'DC-1',
+      price: 18.1,
+      paid: 13.92,
+    });
+    expect(quickPickFromInventory({ name: 'Scrap', sku: '', lastPrice: 0 })).toEqual({
+      description: 'Scrap',
+      sku: '',
+      price: 0,
+      paid: 0,
+    });
+    expect(quickPickFromInventory({ name: 'Unpriced', sku: 'UP-1' })).toEqual({
+      description: 'Unpriced',
+      sku: 'UP-1',
+      price: '',
+      paid: '',
+    });
+  });
+
+  test('builds an inventory record from a quick pick with none on the shelf', () => {
+    expect(inventoryRecordFromQuickPick({
+      description: 'Switch',
+      sku: 'SW-1',
+      price: 500,
+      paid: 180,
+    })).toEqual({
+      name: 'Switch',
+      sku: 'SW-1',
+      description: 'Switch',
+      currentStock: 0,
+      lastPrice: 180,
+      unit: 'each',
+    });
+  });
+
+  test('adds a quantity to an out-of-stock shelf item and creates a record when none exists', () => {
+    const shelf = [{ _id: 'i1', name: 'Relay', sku: 'RL-1', currentStock: 0 }];
+    const relay = { description: 'Relay', sku: 'RL-1', paid: 22 };
+    expect(inventoryAddForPick(relay, shelf)).toEqual({
+      kind: 'stock',
+      itemId: 'i1',
+      body: { type: 'add', quantity: 1, reason: 'Added from quick picks' },
+    });
+    expect(inventoryAddForPick(relay, shelf, 4).body.quantity).toBe(4);
+    expect(inventoryAddForPick({ description: 'Keypad', sku: 'KP-1', paid: 40 }, shelf)).toEqual({
+      kind: 'create',
+      body: {
+        name: 'Keypad',
+        sku: 'KP-1',
+        description: 'Keypad',
+        currentStock: 0,
+        lastPrice: 40,
+        unit: 'each',
+      },
+    });
+    expect(inventoryAddForPick(
+      { description: 'Contact', sku: 'DC-1' },
+      [{ _id: 's', name: 'Contact', sku: 'DC-1', currentStock: 4 }],
+    )).toBeNull();
+  });
+
+  test('keeps a quantity change available after the part is already in stock', () => {
+    const shelf = [{ _id: 'i1', name: 'Relay', sku: 'RL-1', currentStock: 3 }];
+    const relay = { description: 'Relay', sku: 'RL-1', paid: 22 };
+    expect(inventoryQuantityChange(relay, shelf, 2, 'add')).toEqual({
+      kind: 'stock',
+      itemId: 'i1',
+      body: { type: 'add', quantity: 2, reason: 'Added from quick picks' },
+    });
+    expect(inventoryQuantityChange(relay, shelf, 1, 'set')).toEqual({
+      kind: 'stock',
+      itemId: 'i1',
+      body: { type: 'set', quantity: 1, reason: 'Corrected from quick picks' },
+    });
+    expect(inventoryQuantityChange(relay, shelf, 0, 'set').body.quantity).toBe(0);
+    expect(inventoryQuantityChange(relay, shelf, '', 'set')).toBeNull();
+    expect(inventoryQuantityChange(relay, shelf, -1, 'set')).toBeNull();
+    expect(inventoryQuantityChange({ description: 'New', sku: 'NEW' }, shelf, 1, 'add')).toBeNull();
+  });
+
+  test('knows which shelf items are already quick picks and which picks are not on the shelf', () => {
+    const picks = [{ _id: 'qp1', description: 'Door contact', sku: 'DC-1' }];
+    const items = [
+      { _id: 'i1', name: 'Door contact', sku: 'DC-1', currentStock: 4 },
+      { _id: 'i2', name: 'Keypad', sku: 'KP-9', currentStock: 2, lastPrice: 80 },
+    ];
+    expect(inventoryOnQuickPickList(items[0], picks)?._id).toBe('qp1');
+    expect(inventoryOnQuickPickList(items[1], picks)).toBeNull();
+    expect(picksMissingFromInventory(picks, items)).toEqual([]);
+    expect(picksMissingFromInventory(
+      [...picks, { _id: 'qp2', description: 'Relay', sku: 'RL-1' }],
+      items,
+    ).map((pick) => pick._id)).toEqual(['qp2']);
   });
 
   test('labels a pick with the charge and the cost', () => {

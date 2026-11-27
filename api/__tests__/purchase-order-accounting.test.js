@@ -212,3 +212,29 @@ describe('POST /api/purchase-orders/:id/pay', () => {
     expect(res.body.msg).toMatch(/receive/i);
   });
 });
+
+describe('purchase order activity', () => {
+  test('records who created, received, and paid an order', async () => {
+    const { supplier } = await seedSupplierAndItem();
+    const created = await createDraftPo(supplier._id);
+    expect(created.status).toBe(201);
+
+    const received = await request(app)
+      .post(`/api/purchase-orders/${created.body._id}/receive`)
+      .set(auth());
+    expect(received.status).toBe(200);
+
+    const paid = await request(app)
+      .post(`/api/purchase-orders/${created.body._id}/pay`)
+      .set(auth());
+    expect(paid.status).toBe(200);
+
+    const activity = await request(app).get('/api/activity').set(auth());
+    const lines = activity.body.map((row) => row.summary);
+    expect(lines).toEqual(expect.arrayContaining([
+      `pouser added purchase order ${created.body.poNumber}`,
+      `pouser received purchase order ${created.body.poNumber}`,
+      `pouser paid purchase order ${created.body.poNumber}`,
+    ]));
+  });
+});

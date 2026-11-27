@@ -2,14 +2,20 @@
  * Brinks / national-account subcontractor work-order tracker.
  *
  * These are principal tickets (work orders), not Christian Security customer
- * install jobs. Totals stay on the work-order source document and are not
- * posted into the Direct/Indirect light ledger or job-profit billed/bid.
+ * install jobs. Amount due is posted to Job profit: principal labor, travel,
+ * and reimbursable parts. Labor cost is hours times the worker's pay rate,
+ * snapshotted when the hours are first saved. Labor variance is principal
+ * labor minus that cost. A later change to the person's pay rate does not
+ * rewrite the ticket.
  *
  * Amount due from the principal:
  *   laborPay (hours * hourlyRate) + travelPay + reimbursable equipment
  *
  * Brinks reconciliation (paid vs work done):
- *   paidAmount is what Brinks actually remitted. Variance is paid − due
+ *   A Brinks receipt records one bulk payment and the date on that receipt.
+ *   The receipt splits across one or more work orders. Paid on a ticket is
+ *   the sum of the receipts that include it. A ticket with no receipt keeps
+ *   the paid amount typed on that ticket. Variance is paid − due
  *   (null until paid is entered). Amount due is not changed by reconciling.
  *
  * A completion/close number from the principal is required before a work
@@ -79,6 +85,21 @@ export function requiresCompletionNumber(status) {
 
 export function laborPay({ hoursWorked, hourlyRate } = {}) {
   return money(asNonNegative(hoursWorked) * asNonNegative(hourlyRate));
+}
+
+/** Company cost of the hours. Null until the worker's pay rate is known. Zero is a known rate. */
+export function subcontractorLaborCost({ hoursWorked, laborCostRate } = {}) {
+  if (laborCostRate === '' || laborCostRate == null) return null;
+  const rate = Number(laborCostRate);
+  if (!Number.isFinite(rate) || rate < 0) return null;
+  return money(asNonNegative(hoursWorked) * rate);
+}
+
+/** Principal labor minus the worker's pay. Null until that pay rate is known. */
+export function subcontractorLaborVariance({ hoursWorked, hourlyRate, laborCostRate } = {}) {
+  const cost = subcontractorLaborCost({ hoursWorked, laborCostRate });
+  if (cost == null) return null;
+  return money(laborPay({ hoursWorked, hourlyRate }) - cost);
 }
 
 function equipmentUnitCharge(line = {}) {

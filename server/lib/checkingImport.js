@@ -398,7 +398,7 @@ export function categorizeCheckingLine(line = {}, input = {}, catalog = {}) {
     if (linked.error) return { error: linked.error };
     inventoryLineIds = linked.ids;
   }
-  const clearsJob = choice.effect === 'asset' || choice.effect === 'sale';
+  const clearsJob = choice.effect === 'asset' || choice.effect === 'sale' || categoryCode === 'BRINKS';
   const subcontractorWorkOrderId = clearsJob || !input.subcontractorWorkOrderId
     ? ''
     : String(input.subcontractorWorkOrderId);

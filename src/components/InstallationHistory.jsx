@@ -26,6 +26,7 @@ export default function InstallationHistory() {
   const [saveNotice, setSaveNotice] = useState('');
   const [editForm, setEditForm] = useState({ summary: '', details: '', completedAt: '' });
   const [saving, setSaving] = useState(false);
+  const [activity, setActivity] = useState([]);
 
   const fetchCustomers = async () => {
     try {
@@ -52,8 +53,18 @@ export default function InstallationHistory() {
     }
   };
 
+  const fetchActivity = async () => {
+    try {
+      const res = await axios.get(`${API_BASE_URL}/api/activity`, auth());
+      setActivity(Array.isArray(res.data) ? res.data : []);
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
   useEffect(() => {
     fetchCustomers();
+    fetchActivity();
   }, []);
 
   useEffect(() => {
@@ -151,6 +162,22 @@ export default function InstallationHistory() {
       <p className="text-gray-600 mb-4">
         Completed projects are logged here. You can edit entries; all admin edits are recorded. Export to CSV below.
       </p>
+
+      <SectionToggle title="Activity" className="mb-6">
+        {activity.length === 0 ? (
+          <p className="text-gray-600">No activity yet.</p>
+        ) : (
+          <ul className="space-y-2" aria-label="Activity">
+            {activity.map((row) => (
+              <li key={row._id} className="text-sm text-black">
+                <span className="text-gray-500">{row.at ? format(new Date(row.at), 'MMM d, yyyy h:mm a') : ''}</span>
+                {' '}
+                {row.summary}
+              </li>
+            ))}
+          </ul>
+        )}
+      </SectionToggle>
 
       <div className="flex flex-wrap gap-4 mb-4">
         <label className="flex items-center gap-2">

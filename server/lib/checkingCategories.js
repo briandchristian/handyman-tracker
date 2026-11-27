@@ -15,6 +15,7 @@ export const CHECKING_SPECIAL_CATEGORIES = [
   { code: 'INVENTORY', name: 'Inventory', effect: 'asset' },
   { code: 'SALES', name: 'Sales', effect: 'sale' },
   { code: 'INCOME', name: 'Other income', effect: 'income' },
+  { code: 'BRINKS', name: 'Brinks', effect: 'exclude' },
   { code: 'JOB_PAYMENT', name: 'Customer payment already on a job', effect: 'exclude' },
   { code: 'TRANSFER', name: 'Transfer', effect: 'exclude' },
   { code: 'OWNER', name: 'Owner draw or contribution', effect: 'exclude' },
@@ -52,10 +53,6 @@ export function checkingBooksEffect(line = {}) {
   };
   if (line.status !== 'categorized') return none;
   const amount = roundMoney(line.amount);
-  const workOrderId = line.subcontractorWorkOrderId ? String(line.subcontractorWorkOrderId) : '';
-  if (workOrderId && amount > 0) {
-    return { ...none, subcontractorIncome: amount, subcontractorWorkOrderId: workOrderId };
-  }
   const choice = checkingCategory(line.categoryCode);
   if (!choice || choice.effect === 'exclude' || choice.effect === 'asset' || choice.effect === 'sale') return none;
   if (choice.effect === 'income') {

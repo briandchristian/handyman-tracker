@@ -33,11 +33,13 @@ describe('StaffNav', () => {
     expect(screen.getByRole('link', { name: 'Orders' })).toHaveAttribute('href', '/purchase-orders');
     expect(screen.getByRole('link', { name: 'Accounting' })).toHaveAttribute('href', '/accounting');
     expect(screen.queryByRole('link', { name: 'Bid alerts' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Quick picks' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Part price' })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'More' }));
 
     expect(screen.getByRole('link', { name: 'Bid alerts' })).toHaveAttribute('href', '/admin/bid-alerts');
+    expect(screen.getByRole('link', { name: 'Quick picks' })).toHaveAttribute('href', '/quick-picks');
     expect(screen.getByRole('link', { name: 'Part price' })).toHaveAttribute('href', '/inventory#adi-price');
     expect(screen.getByRole('link', { name: 'Suppliers' })).toHaveAttribute('href', '/suppliers');
     expect(screen.getByRole('link', { name: 'Subcontractor' })).toHaveAttribute('href', '/subcontractor');
@@ -75,6 +77,19 @@ describe('StaffNav', () => {
 
     await user.click(screen.getByRole('button', { name: 'More' }));
     expect(screen.getByRole('link', { name: 'Bid alerts' }).className).toContain('btn-secondary');
+  });
+
+  test('hides Users and Bid alerts from a staff user', async () => {
+    const user = userEvent.setup();
+    localStorage.setItem('userRole', 'staff');
+    renderBar();
+
+    expect(screen.getByRole('link', { name: 'Customers' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'More' }));
+    expect(screen.queryByRole('link', { name: 'Users' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Bid alerts' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'History' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Quick picks' })).toHaveAttribute('href', '/quick-picks');
   });
 
   test('marks More when the current page lives in that menu', () => {

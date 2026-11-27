@@ -13,12 +13,16 @@ import {
   indirectCostCenterForLabor,
 } from './costClassification.js';
 import { COST_CENTERS, costCenterName } from './costCenters.js';
-import { isInInclusiveDateRange, projectActivityDate } from './dateRange.js';
+import { asCalendarDay, isInInclusiveDateRange, projectActivityDate } from './dateRange.js';
+import { paymentForWorkOrder, brinksDepositVariance } from './brinksReceipts.js';
 import { normalizeProjectWorkType } from './projectWorkTypes.js';
 import { formatCustomerLabel, formatJobLabel } from './jobIdentity.js';
 import { partPaidTotal } from './jobParts.js';
 import { lineTracksInventory, serviceJobLines } from './customerWork.js';
 import { checkingBooksEffect, checkingInventoryPosition } from './checkingCategories.js';
+import { displayStatusForJob, jobProfitIsComplete } from './jobStatus.js';
+import { missingProfitFields } from './jobFields.js';
+import { subcontractorLaborCost, subcontractorLaborVariance } from './subcontractorWorkOrders.js';
 
 /** Qty × unit cost from job materials used only. Never billed, bid, markup, or bid worksheet. */
 export function materialCost(project) {
@@ -71,8 +75,8 @@ function quotedAmountForServiceJob(job, customer) {
  * A service-job ticket charges amountDue and collects paidAmount.
  * A scheduled ticket with no payment is not revenue yet.
  * When the job is linked to a bid, Quoted is that bid's quotedAmount.
- * Hours times the hourly rate on the ticket are Job Profit labor.
- * That labor is already inside amount due, so it does not change billed.
+ * Hours times the customer labor rate are already inside amount due.
+ * That charge is revenue. Labor cost comes only from time-entry pay rates.
  * The quote stays off billed revenue and profit.
  * Sales tax is already inside amount due, so this record does not apply the rate again.
  * Returns null when there is nothing for accounting to post.
@@ -96,6 +100,12 @@ export function serviceJobForAccounting(job = {}, customer = {}) {
   const billedDue = recognized && due > 0 ? due : partsRevenue;
   const paid = hasPaid ? roundMoney(job.paidAmount) : (status === 'paid' ? billedDue : 0);
   const hours = Number(job.hoursWorked) || 0;
+  const materialsMissingCost = inventoryLines.some((line) => {
+    const qty = Number(line.quantity) || 0;
+    if (qty <= 0) return false;
+    const paid = line?.paid ?? line?.cost;
+    return paid === '' || paid == null;
+  });
   const storedLabor = Number(job.laborPay);
   const ratedLabor = roundMoney(hours * (Number(job.hourlyRate) || 0));
   const laborPay = Number.isFinite(storedLabor) && storedLabor > 0 ? roundMoney(storedLabor) : ratedLabor;
@@ -112,6 +122,10 @@ export function serviceJobForAccounting(job = {}, customer = {}) {
     jobNumber: job.jobNumber || '',
     workType: job.workType,
     status: accountingStatus,
+    workflowStatus: status,
+    recordKind: 'service',
+    materialsMissingCost,
+    laborRequired: hours > 0,
     billAmount: billedDue,
     bidAmount: quotedAmountForServiceJob(job, customer),
     laborPay,
@@ -153,12 +167,87 @@ function recordedTax(project, billed) {
   return roundMoney((Number(billed) || 0) * (taxRate / 100));
 }
 
+function materialsAreMissingCost(project) {
+  if (project?.recordKind === 'service' || project?.recordKind === 'subcontractor') {
+    return project.materialsMissingCost === true;
+  }
+  return (project?.materials || []).some((line) => {
+    const qty = Number(line.quantity) || 0;
+    if (qty <= 0) return false;
+    const costBlank = line.cost === '' || line.cost == null;
+    const paidBlank = line.paid === '' || line.paid == null;
+    return costBlank && paidBlank;
+  });
+}
+
 function sameId(a, b) {
   return String(a ?? '') === String(b ?? '');
 }
 
 function projectIdOf(project) {
   return project?._id || project?.projectId || project?.id || '';
+}
+
+/** Receipts whose date falls in the period, with the jobs that payment covered. */
+function brinksReceiptRows(receipts, projects, from, to) {
+  return (Array.isArray(receipts) ? receipts : [])
+    .filter((receipt) => isInInclusiveDateRange(receipt?.receiptDate, from, to))
+    .map((receipt) => ({
+      id: receipt._id ? String(receipt._id) : '',
+      receiptDate: asCalendarDay(receipt.receiptDate) || null,
+      reference: receipt.reference || '',
+      note: receipt.note || '',
+      amount: roundMoney(receipt.amount),
+      ...brinksDepositVariance(receipt.amount, receipt.allocations),
+      complete: receipt.complete === true,
+      allocations: (receipt.allocations || []).map((line) => {
+        const job = projects.find((project) => sameId(projectIdOf(project), line.workOrderId));
+        const billed = job ? roundMoney(jobBilledAmount(job)) : null;
+        const placed = roundMoney(line.amount);
+        return {
+          workOrderId: String(line.workOrderId || ''),
+          amount: placed,
+          jobLabel: job ? formatJobLabel({ name: job.name, jobNumber: job.jobNumber }) : '',
+          customerLabel: job
+            ? formatCustomerLabel({ name: job.customerName, accountNumber: job.accountNumber })
+            : '',
+          billed,
+          variance: billed == null ? null : roundMoney(placed - billed),
+        };
+      }),
+    }))
+    .sort((a, b) => String(a.receiptDate || '').localeCompare(String(b.receiptDate || '')));
+}
+
+/**
+ * Money recorded as paid by Brinks. A receipt counts on its date.
+ * A payment typed on a ticket counts on its paid date, or on the job date
+ * when the paid date is blank. A bank deposit does not count.
+ * A job named on a receipt is not counted again from the amount on the ticket.
+ */
+function recordedBrinksPaid(projects, receipts, from, to) {
+  const covered = new Set();
+  let total = 0;
+  (Array.isArray(receipts) ? receipts : []).forEach((receipt) => {
+    (receipt?.allocations || []).forEach((line) => {
+      const id = String(line?.workOrderId || '');
+      if (id) covered.add(id);
+    });
+    if (!isInInclusiveDateRange(receipt?.receiptDate, from, to)) return;
+    const placed = brinksDepositVariance(receipt?.amount, receipt?.allocations).assigned;
+    total += placed;
+  });
+  (Array.isArray(projects) ? projects : []).forEach((project) => {
+    if (project?.recordKind !== 'subcontractor') return;
+    const id = String(projectIdOf(project) || '');
+    if (id && covered.has(id)) return;
+    const paid = Number(project.paidToDate) || 0;
+    if (!(paid > 0)) return;
+    const when = project.paidDate || projectActivityDate(project);
+    if (!isInInclusiveDateRange(when, from, to)) return;
+    total += paid;
+  });
+  return roundMoney(total);
 }
 
 function recordsForJob(records, project) {
@@ -192,6 +281,7 @@ export function buildAccountingSummary({
   expenses = [],
   laborEntries = [],
   checkingLines = [],
+  brinksReceipts = [],
   from = null,
   to = null,
 } = {}) {
@@ -208,15 +298,18 @@ export function buildAccountingSummary({
     isInInclusiveDateRange(line.postedDate || line.date, from, to)
   );
 
-  let ticketLabor = 0;
-  let ticketHours = 0;
+  let ticketLaborCost = 0;
+  let ticketLaborHours = 0;
   const jobs = rangedProjects.map((project) => {
     const sold = partsSold(project);
     const billed = project.partsIncludedInBill
       ? roundMoney(jobBilledAmount(project))
       : roundMoney(jobBilledAmount(project) + sold);
     const quoted = jobQuotedAmount(project);
-    const paid = Number(project.paidToDate) || 0;
+    const receiptPayment = project.recordKind === 'subcontractor'
+      ? paymentForWorkOrder(projectIdOf(project), brinksReceipts)
+      : null;
+    const paid = receiptPayment ? receiptPayment.paidAmount : (Number(project.paidToDate) || 0);
     const materials = materialCost(project);
     const jobLabor = recordsForJob(rangedLabor, project).filter(
       (entry) => classifyLabor(entry).costClass === 'direct'
@@ -224,14 +317,50 @@ export function buildAccountingSummary({
     const jobExpenses = recordsForJob(rangedExpenses, project).filter(
       (expense) => classifyExpense(expense).costClass === 'direct'
     );
-    const onTicket = roundMoney(project.laborPay);
-    const onTicketHours = onTicket > 0 ? (Number(project.laborHours) || 0) : 0;
-    ticketLabor += onTicket;
-    ticketHours += onTicketHours;
-    const laborCost = jobLabor.reduce((sum, entry) => sum + laborAmount(entry), 0) + onTicket;
+    const ticketCost = project.recordKind === 'subcontractor'
+      ? subcontractorLaborCost({
+        hoursWorked: project.laborHours,
+        laborCostRate: project.laborCostRate,
+      })
+      : null;
+    if (ticketCost != null) {
+      ticketLaborCost += ticketCost;
+      ticketLaborHours += Number(project.laborHours) || 0;
+    }
+    const laborVariance = project.recordKind === 'subcontractor'
+      ? subcontractorLaborVariance({
+        hoursWorked: project.laborHours,
+        hourlyRate: project.hourlyRate,
+        laborCostRate: project.laborCostRate,
+      })
+      : null;
+    const laborCost = jobLabor.reduce((sum, entry) => sum + laborAmount(entry), 0) + (ticketCost || 0);
     const directExpenseCost = jobExpenses.reduce((sum, expense) => sum + expenseAmount(expense), 0);
     const jobCost = materials + laborCost + directExpenseCost;
     const tax = recordedTax(project, billed);
+    const recordKind = project.recordKind || 'project';
+    const workflowStatus = project.workflowStatus || project.status || '';
+    const materialsMissingCost = materialsAreMissingCost(project);
+    const laborKnown = !project.laborRequired || jobLabor.length > 0 || ticketCost != null;
+    const profitComplete = jobProfitIsComplete({
+      recordKind,
+      workflowStatus,
+      status: project.status,
+      billed,
+      materialsMissingCost,
+      laborRequired: Boolean(project.laborRequired),
+      laborKnown,
+    });
+    const displayStatus = displayStatusForJob({ recordKind, workflowStatus, status: project.status });
+    const missingFields = missingProfitFields({
+      recordKind,
+      workflowStatus,
+      status: project.status,
+      billed,
+      materialsMissingCost,
+      laborRequired: Boolean(project.laborRequired),
+      laborKnown,
+    });
     return {
       customerId: project.customerId ? String(project.customerId) : '',
       projectId: projectIdOf(project) ? String(projectIdOf(project)) : '',
@@ -245,6 +374,9 @@ export function buildAccountingSummary({
       jobNumber: project.jobNumber || '',
       jobLabel: formatJobLabel({ name: project.name, jobNumber: project.jobNumber }),
       status: project.status || '',
+      displayStatus,
+      profitComplete,
+      missingFields,
       workType: normalizeProjectWorkType(project.workType),
       quoted: roundMoney(quoted),
       billed: roundMoney(billed),
@@ -253,6 +385,7 @@ export function buildAccountingSummary({
       partsSold: sold,
       materialCost: roundMoney(materials),
       laborCost: roundMoney(laborCost),
+      laborVariance,
       directExpenseCost: roundMoney(directExpenseCost),
       jobCost: roundMoney(jobCost),
       profit: roundMoney(billed - materials),
@@ -312,9 +445,6 @@ export function buildAccountingSummary({
       addIndirectBucket(indirectCostCenterForLabor(entry), 'labor', amount);
     }
   });
-  direct.labor += ticketLabor;
-  direct.laborHours += ticketHours;
-
   rangedExpenses.forEach((expense) => {
     const amount = expenseAmount(expense);
     if (classifyExpense(expense).costClass === 'direct') {
@@ -325,25 +455,17 @@ export function buildAccountingSummary({
   });
 
   let otherIncome = 0;
-  let subcontractorIncome = 0;
-  const depositByOrder = new Map();
   rangedChecking.forEach((line) => {
     const effect = checkingBooksEffect(line);
     otherIncome += effect.income;
-    const deposit = effect.subcontractorIncome || 0;
-    subcontractorIncome += deposit;
-    if (deposit && effect.subcontractorWorkOrderId) {
-      const id = effect.subcontractorWorkOrderId;
-      depositByOrder.set(id, (depositByOrder.get(id) || 0) + deposit);
-    }
     if (!effect.expense) return;
     if (effect.projectId) direct.expenses += effect.expense;
     else addIndirectBucket(effect.costCenterCode, 'expenses', effect.expense);
   });
 
-  direct.labor = roundMoney(direct.labor);
+  direct.labor = roundMoney(direct.labor + ticketLaborCost);
   direct.expenses = roundMoney(direct.expenses);
-  direct.laborHours = roundMoney(direct.laborHours);
+  direct.laborHours = roundMoney(direct.laborHours + ticketLaborHours);
   direct.total = roundMoney(direct.materials + direct.labor + direct.expenses);
 
   const byCostCenter = [...indirectBuckets.values()]
@@ -372,20 +494,11 @@ export function buildAccountingSummary({
     byCostCenter,
   };
 
-  // Equipment on a work order is already in job revenue. The Brinks check
-  // includes that equipment, so only the rest of the check is added here.
-  let equipmentInsideDeposits = 0;
-  depositByOrder.forEach((deposit, id) => {
-    const billed = jobs
-      .filter((job) => job.projectId === id)
-      .reduce((sum, job) => sum + job.billed, 0);
-    equipmentInsideDeposits += Math.min(roundMoney(deposit), roundMoney(billed));
-  });
   const otherIncomeTotal = roundMoney(otherIncome);
-  const subcontractorIncomeTotal = roundMoney(subcontractorIncome - equipmentInsideDeposits);
+  const subcontractorIncomeTotal = recordedBrinksPaid(projects, brinksReceipts, from, to);
   const inventory = checkingInventoryPosition(checkingLines, { from, to });
   const revenue = roundMoney(
-    jobs.reduce((sum, job) => sum + job.billed, 0) + otherIncomeTotal + subcontractorIncomeTotal + inventory.sales
+    jobs.reduce((sum, job) => sum + job.billed, 0) + otherIncomeTotal + inventory.sales
   );
   const contribution = roundMoney(revenue - direct.total - inventory.cogs);
 
@@ -417,6 +530,7 @@ export function buildAccountingSummary({
       revenue,
       otherIncome: otherIncomeTotal,
       subcontractorIncome: subcontractorIncomeTotal,
+      brinksReceipts: brinksReceiptRows(brinksReceipts, projects, from, to),
       sales: inventory.sales,
       cogs: inventory.cogs,
       contribution,

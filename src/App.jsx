@@ -11,6 +11,7 @@ import JobDraftReturn from './components/JobDraftReturn';
 import ProjectDetails from './components/ProjectDetails';
 import UserManagement from './components/UserManagement';
 import BidAlertSettings from './components/BidAlertSettings';
+import QuickPicks from './components/QuickPicks';
 import Suppliers from './components/Suppliers';
 import PurchaseOrders from './components/PurchaseOrders';
 import Inventory from './components/Inventory';
@@ -43,6 +44,7 @@ function App() {
   const location = useLocation();
   const userRole = readStored('userRole');
   const isCustomer = userRole === 'customer';
+  const isStaff = userRole === 'staff';
   const showMobileNav = token && !isPublicPath(location.pathname) && !isCustomer;
   const showPublicFooter = isPublicPath(location.pathname) || !token;
 
@@ -165,10 +167,10 @@ function App() {
           path="/admin/users"
           element={
             token ? (
-              !isCustomer ? (
+              !isCustomer && !isStaff ? (
                 <UserManagement />
               ) : (
-                <Navigate to="/customer" />
+                <Navigate to={isStaff ? '/dashboard' : '/customer'} />
               )
             ) : (
               <Navigate to="/login" />
@@ -179,8 +181,22 @@ function App() {
           path="/admin/bid-alerts"
           element={
             token ? (
-              !isCustomer ? (
+              !isCustomer && !isStaff ? (
                 <BidAlertSettings />
+              ) : (
+                <Navigate to={isStaff ? '/dashboard' : '/customer'} />
+              )
+            ) : (
+              <Navigate to="/login" />
+            )
+          }
+        />
+        <Route
+          path="/quick-picks"
+          element={
+            token ? (
+              !isCustomer ? (
+                <QuickPicks />
               ) : (
                 <Navigate to="/customer" />
               )

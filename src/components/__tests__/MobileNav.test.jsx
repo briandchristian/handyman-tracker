@@ -83,6 +83,7 @@ describe('MobileNav Component - Phase 2E Mobile Features', () => {
       expect(screen.getByText('Subcontractor')).toBeInTheDocument();
       expect(screen.getByText('Users')).toBeInTheDocument();
       expect(screen.getByRole('link', { name: /Bid alerts/ })).toHaveAttribute('href', '/admin/bid-alerts');
+      expect(screen.getByRole('link', { name: /Quick picks/ })).toHaveAttribute('href', '/quick-picks');
     });
   });
 

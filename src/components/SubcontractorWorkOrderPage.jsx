@@ -2,6 +2,8 @@
  * One Brinks work order.
  * The page shows that order. Edit opens the work-order fields, reimbursable
  * equipment, and Brinks paid versus due on this order only.
+ * A Brinks receipt in Accounting can pay this job with other jobs.
+ * Paid here is the sum of those receipts. A job with no receipt keeps a typed amount.
  * Quick picks saved from a job fill an equipment line: paid is the cost,
  * and the price is sold to the principal. The line stays reimbursable.
  * On a phone each quick pick name fills the card and wraps on word boundaries.
@@ -20,6 +22,8 @@ import {
   SUBCONTRACTOR_STATUSES,
   computeWorkOrderTotals,
   reconcileVariance,
+  subcontractorLaborCost,
+  subcontractorLaborVariance,
   validateWorkOrder,
   waitingOnPrincipal,
   workOrderIsReconciled,
@@ -29,6 +33,7 @@ import SectionToggle from './SectionToggle';
 import FormStatus from './FormStatus';
 import { applyQuickPickToEquipment, compareQuickPicks, moveQuickPick, normalizeQuickPick, orderQuickPicks, quickPickLabel } from '../utils/quickPicks';
 import QuickPickList, { QuickPickName } from './QuickPickList';
+import { equipmentLineTones, fieldToneClass, subcontractorFieldTones } from '../../server/lib/jobFields.js';
 
 const money = (value) =>
   `$${(Number(value) || 0).toLocaleString('en-US', {
@@ -48,6 +53,12 @@ const signedMoney = (value) => {
 };
 
 const fieldClass = 'w-full p-2 border border-slate-300 rounded bg-white text-slate-900';
+
+function withCue(tone) {
+  const cue = fieldToneClass(tone);
+  if (!cue) return fieldClass;
+  return `w-full p-2 border rounded text-slate-900 ${cue}`;
+}
 
 const authHeaders = () => ({
   headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
@@ -90,6 +101,21 @@ const toDateInput = (value) => {
   return date.toISOString().slice(0, 10);
 };
 
+function ReceiptPayments({ payments }) {
+  if (!Array.isArray(payments) || payments.length === 0) return null;
+  return (
+    <ul className="text-sm mb-3">
+      {payments.map((payment, index) => (
+        <li key={payment.receiptId || index} data-testid={`receipt-payment-${index}`}>
+          {toDateInput(payment.receiptDate) || '—'}
+          {payment.reference ? ` · ${payment.reference}` : ''}
+          {` · ${money(payment.amount)}`}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function formFromOrder(order) {
   const lines = Array.isArray(order.equipmentLines) && order.equipmentLines.length > 0
     ? order.equipmentLines.map((line) => ({
@@ -114,6 +140,7 @@ function formFromOrder(order) {
     completedDate: toDateInput(order.completedDate),
     hoursWorked: order.hoursWorked ?? '',
     hourlyRate: order.hourlyRate ?? '',
+    laborCostRate: order.laborCostRate ?? '',
     travelPay: order.travelPay ?? '',
     notes: order.notes || '',
     paidAmount: order.paidAmount ?? '',
@@ -191,6 +218,15 @@ export default function SubcontractorWorkOrderPage() {
   };
 
   const liveTotals = useMemo(() => computeWorkOrderTotals(form), [form]);
+  const laborCost = subcontractorLaborCost({
+    hoursWorked: form?.hoursWorked,
+    laborCostRate: form?.laborCostRate,
+  });
+  const laborVariance = subcontractorLaborVariance({
+    hoursWorked: form?.hoursWorked,
+    hourlyRate: form?.hourlyRate,
+    laborCostRate: form?.laborCostRate,
+  });
   const liveVariance = useMemo(
     () => reconcileVariance(liveTotals.amountDue, form.paidAmount),
     [liveTotals.amountDue, form.paidAmount]
@@ -388,6 +424,7 @@ export default function SubcontractorWorkOrderPage() {
           <p>Completion #: {order.completionNumber || '—'}</p>
           {order.siteAddress ? <p>{order.siteAddress}</p> : null}
           <p className="mt-3">Amount due {money(order.amountDue)}</p>
+          <ReceiptPayments payments={order.receiptPayments} />
           {reconciled ? (
             <>
               <p>Paid by Brinks {money(order.paidAmount)}</p>
@@ -410,13 +447,13 @@ export default function SubcontractorWorkOrderPage() {
           {formError ? <p role="alert" className="text-red-700 mb-3">{formError}</p> : null}
           <AlignedFormGrid className="mb-4">
             <AlignedFormField label="Principal" htmlFor="wo-principal" className="col-span-12 md:col-span-3">
-              <input id="wo-principal" value={form.principal} onChange={(event) => updateField('principal', event.target.value)} className={fieldClass} />
+              <input id="wo-principal" value={form.principal} onChange={(event) => updateField('principal', event.target.value)} className={withCue(subcontractorFieldTones(form).principal)} />
             </AlignedFormField>
             <AlignedFormField label="Work order / ticket number" htmlFor="wo-number" className="col-span-12 md:col-span-3">
-              <input id="wo-number" value={form.workOrderNumber} onChange={(event) => updateField('workOrderNumber', event.target.value)} className={fieldClass} />
+              <input id="wo-number" value={form.workOrderNumber} onChange={(event) => updateField('workOrderNumber', event.target.value)} className={withCue(subcontractorFieldTones(form).workOrderNumber)} />
             </AlignedFormField>
             <AlignedFormField label="Completion / close number" htmlFor="wo-completion" className="col-span-12 md:col-span-3">
-              <input id="wo-completion" value={form.completionNumber} onChange={(event) => updateField('completionNumber', event.target.value)} className={fieldClass} />
+              <input id="wo-completion" value={form.completionNumber} onChange={(event) => updateField('completionNumber', event.target.value)} className={withCue(subcontractorFieldTones(form).completionNumber)} />
             </AlignedFormField>
             <AlignedFormField label="Status" htmlFor="wo-status" className="col-span-12 md:col-span-3">
               <select id="wo-status" value={form.status} onChange={(event) => updateField('status', event.target.value)} className={fieldClass}>
@@ -426,13 +463,13 @@ export default function SubcontractorWorkOrderPage() {
               </select>
             </AlignedFormField>
             <AlignedFormField label="Site name" htmlFor="wo-site" className="col-span-12 md:col-span-4">
-              <input id="wo-site" value={form.siteName} onChange={(event) => updateField('siteName', event.target.value)} className={fieldClass} />
+              <input id="wo-site" value={form.siteName} onChange={(event) => updateField('siteName', event.target.value)} className={withCue(subcontractorFieldTones(form).siteName)} />
             </AlignedFormField>
             <AlignedFormField label="Address" htmlFor="wo-address" className="col-span-12 md:col-span-5">
-              <input id="wo-address" value={form.siteAddress} onChange={(event) => updateField('siteAddress', event.target.value)} className={fieldClass} />
+              <input id="wo-address" value={form.siteAddress} onChange={(event) => updateField('siteAddress', event.target.value)} className={withCue(subcontractorFieldTones(form).siteAddress)} />
             </AlignedFormField>
             <AlignedFormField label="City" htmlFor="wo-city" className="col-span-12 md:col-span-3">
-              <input id="wo-city" value={form.siteCity} onChange={(event) => updateField('siteCity', event.target.value)} className={fieldClass} />
+              <input id="wo-city" value={form.siteCity} onChange={(event) => updateField('siteCity', event.target.value)} className={withCue(subcontractorFieldTones(form).siteCity)} />
             </AlignedFormField>
             <AlignedFormField label="Job type" htmlFor="wo-job-type" className="col-span-12 md:col-span-3">
               <select id="wo-job-type" value={form.jobType} onChange={(event) => updateField('jobType', event.target.value)} className={fieldClass}>
@@ -442,19 +479,19 @@ export default function SubcontractorWorkOrderPage() {
               </select>
             </AlignedFormField>
             <AlignedFormField label="Scheduled date" htmlFor="wo-scheduled" className="col-span-12 md:col-span-3">
-              <input id="wo-scheduled" type="date" value={form.scheduledDate} onChange={(event) => updateField('scheduledDate', event.target.value)} className={fieldClass} />
+              <input id="wo-scheduled" type="date" value={form.scheduledDate} onChange={(event) => updateField('scheduledDate', event.target.value)} className={withCue(subcontractorFieldTones(form).scheduledDate)} />
             </AlignedFormField>
             <AlignedFormField label="Completed date" htmlFor="wo-completed" className="col-span-12 md:col-span-3">
-              <input id="wo-completed" type="date" value={form.completedDate} onChange={(event) => updateField('completedDate', event.target.value)} className={fieldClass} />
+              <input id="wo-completed" type="date" value={form.completedDate} onChange={(event) => updateField('completedDate', event.target.value)} className={withCue(subcontractorFieldTones(form).completedDate)} />
             </AlignedFormField>
             <AlignedFormField label="Hours worked" htmlFor="wo-hours" className="col-span-12 md:col-span-3">
-              <input id="wo-hours" type="number" min="0" step="0.25" value={form.hoursWorked} onChange={(event) => updateField('hoursWorked', event.target.value)} className={fieldClass} />
+              <input id="wo-hours" type="number" min="0" step="0.25" value={form.hoursWorked} onChange={(event) => updateField('hoursWorked', event.target.value)} className={withCue(subcontractorFieldTones(form).hours)} />
             </AlignedFormField>
             <AlignedFormField label="Hourly rate" htmlFor="wo-rate" className="col-span-12 md:col-span-3">
-              <input id="wo-rate" type="number" min="0" step="0.01" value={form.hourlyRate} onChange={(event) => updateField('hourlyRate', event.target.value)} className={fieldClass} />
+              <input id="wo-rate" type="number" min="0" step="0.01" value={form.hourlyRate} onChange={(event) => updateField('hourlyRate', event.target.value)} className={withCue(subcontractorFieldTones(form).hourlyRate)} />
             </AlignedFormField>
             <AlignedFormField label="Travel pay" htmlFor="wo-travel" className="col-span-12 md:col-span-3">
-              <input id="wo-travel" type="number" min="0" step="0.01" value={form.travelPay} onChange={(event) => updateField('travelPay', event.target.value)} className={fieldClass} />
+              <input id="wo-travel" type="number" min="0" step="0.01" value={form.travelPay} onChange={(event) => updateField('travelPay', event.target.value)} className={withCue(subcontractorFieldTones(form).travel)} />
             </AlignedFormField>
           </AlignedFormGrid>
 
@@ -513,19 +550,19 @@ export default function SubcontractorWorkOrderPage() {
               <div key={`eq-${index}`} className="mb-3 rounded-2xl border border-emerald-200 bg-white p-4 shadow-md">
               <AlignedFormGrid className="mb-2">
                 <AlignedFormField label="Equipment description" htmlFor={`wo-eq-desc-${index}`} className="col-span-12 md:col-span-4">
-                  <input id={`wo-eq-desc-${index}`} value={line.description} onChange={(event) => updateLine(index, 'description', event.target.value)} className={fieldClass} />
+                  <input id={`wo-eq-desc-${index}`} value={line.description} onChange={(event) => updateLine(index, 'description', event.target.value)} className={withCue(equipmentLineTones(line).description)} />
                 </AlignedFormField>
                 <AlignedFormField label="SKU" htmlFor={`wo-eq-sku-${index}`} className="col-span-6 md:col-span-2">
-                  <input id={`wo-eq-sku-${index}`} value={line.sku} onChange={(event) => updateLine(index, 'sku', event.target.value)} className={fieldClass} />
+                  <input id={`wo-eq-sku-${index}`} value={line.sku} onChange={(event) => updateLine(index, 'sku', event.target.value)} className={withCue(equipmentLineTones(line).sku)} />
                 </AlignedFormField>
                 <AlignedFormField label="Quantity" htmlFor={`wo-eq-qty-${index}`} className="col-span-6 md:col-span-2">
-                  <input id={`wo-eq-qty-${index}`} type="number" min="0" step="1" value={line.quantity} onChange={(event) => updateLine(index, 'quantity', event.target.value)} className={fieldClass} />
+                  <input id={`wo-eq-qty-${index}`} type="number" min="0" step="1" value={line.quantity} onChange={(event) => updateLine(index, 'quantity', event.target.value)} className={withCue(equipmentLineTones(line).quantity)} />
                 </AlignedFormField>
                 <AlignedFormField label="Paid" htmlFor={`wo-eq-cost-${index}`} className="col-span-6 md:col-span-2">
-                  <input id={`wo-eq-cost-${index}`} type="number" min="0" step="0.01" value={line.cost} onChange={(event) => updateLine(index, 'cost', event.target.value)} className={fieldClass} />
+                  <input id={`wo-eq-cost-${index}`} type="number" min="0" step="0.01" value={line.cost} onChange={(event) => updateLine(index, 'cost', event.target.value)} className={withCue(equipmentLineTones(line).cost)} />
                 </AlignedFormField>
                 <AlignedFormField label="Sold" htmlFor={`wo-eq-sold-${index}`} className="col-span-6 md:col-span-2">
-                  <input id={`wo-eq-sold-${index}`} type="number" min="0" step="0.01" value={line.sold} onChange={(event) => updateLine(index, 'sold', event.target.value)} className={fieldClass} />
+                  <input id={`wo-eq-sold-${index}`} type="number" min="0" step="0.01" value={line.sold} onChange={(event) => updateLine(index, 'sold', event.target.value)} className={withCue(equipmentLineTones(line).sold)} />
                 </AlignedFormField>
                 <div className="col-span-12 flex flex-wrap items-center justify-end gap-2">
                   <label className="mr-auto flex items-center gap-2 text-sm">
@@ -561,11 +598,23 @@ export default function SubcontractorWorkOrderPage() {
             <textarea id="wo-notes" value={form.notes} onChange={(event) => updateField('notes', event.target.value)} className={fieldClass} rows={3} />
           </AlignedFormField>
 
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
+          <div className="grid grid-cols-2 md:grid-cols-3 gap-3 mb-4">
             <div className="border border-slate-200 rounded p-3">
               <p className="text-sm text-slate-600">Labor pay</p>
               <p className="font-semibold">{money(liveTotals.laborPay)}</p>
             </div>
+            {laborCost != null ? (
+              <div className="border border-slate-200 rounded p-3">
+                <p className="text-sm text-slate-600">Labor cost</p>
+                <p className="font-semibold" data-testid="labor-cost">{money(laborCost)}</p>
+              </div>
+            ) : null}
+            {laborVariance != null ? (
+              <div className="border border-slate-200 rounded p-3">
+                <p className="text-sm text-slate-600">Labor variance</p>
+                <p className="font-semibold" data-testid="labor-variance">{money(laborVariance)}</p>
+              </div>
+            ) : null}
             <div className="border border-slate-200 rounded p-3">
               <p className="text-sm text-slate-600">Travel</p>
               <p className="font-semibold">{money(liveTotals.travelPay)}</p>
@@ -582,9 +631,12 @@ export default function SubcontractorWorkOrderPage() {
 
           <SectionToggle nested title="Brinks paid versus due">
             <p className="text-sm text-slate-600 mb-3">
-              Amount due is what the work adds up to. Paid by Brinks is what they actually remitted.
+              Amount due is what the work adds up to. A Brinks receipt in Accounting records one payment
+              and can cover several jobs. Paid by Brinks on this ticket is the sum of those receipts.
+              Until a receipt includes this job, enter the payment here.
               Variance is paid minus due (negative is a short). Labor and travel stay waiting until that payment is entered.
             </p>
+            <ReceiptPayments payments={order?.receiptPayments} />
             {waitingOnPrincipal({ ...liveTotals, paidAmount: form.paidAmount }) != null ? (
               <p className="text-sm mb-3">
                 Waiting on Brinks {money(waitingOnPrincipal({ ...liveTotals, paidAmount: form.paidAmount }))} for labor and travel.
@@ -592,10 +644,10 @@ export default function SubcontractorWorkOrderPage() {
             ) : null}
             <AlignedFormGrid className="mb-4">
               <AlignedFormField label="Paid by Brinks" htmlFor="wo-paid" className="col-span-12 md:col-span-4">
-                <input id="wo-paid" type="number" min="0" step="0.01" value={form.paidAmount} onChange={(event) => updateField('paidAmount', event.target.value)} className={fieldClass} />
+                <input id="wo-paid" type="number" min="0" step="0.01" value={form.paidAmount} onChange={(event) => updateField('paidAmount', event.target.value)} readOnly={Boolean(order?.receiptPayments?.length)} className={withCue(subcontractorFieldTones(form).paidAmount)} />
               </AlignedFormField>
               <AlignedFormField label="Paid date" htmlFor="wo-paid-date" className="col-span-12 md:col-span-4">
-                <input id="wo-paid-date" type="date" value={form.paidDate} onChange={(event) => updateField('paidDate', event.target.value)} className={fieldClass} />
+                <input id="wo-paid-date" type="date" value={form.paidDate} onChange={(event) => updateField('paidDate', event.target.value)} readOnly={Boolean(order?.receiptPayments?.length)} className={withCue(subcontractorFieldTones(form).paidDate)} />
               </AlignedFormField>
               <div className="col-span-12 md:col-span-4 border border-slate-200 rounded p-3">
                 <p className="text-sm text-slate-600">Variance</p>

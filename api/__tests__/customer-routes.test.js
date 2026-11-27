@@ -802,6 +802,37 @@ describe('PUT /api/customers/:customerId/projects/:projectId/bid', () => {
     expect(response.body.status).toBe('Bidded');
   });
 
+  test('keeps a billed project billed when the bid or schedule is saved again', async () => {
+    await ensureTestUser();
+    const Customer = mongoose.model('Customer');
+    const customer = await Customer.findById(customerId);
+    customer.projects[0].status = 'Billed';
+    customer.projects[0].billAmount = 800;
+    await customer.save();
+
+    const bid = await request(app)
+      .put(`/api/customers/${customerId}/projects/${projectId}/bid`)
+      .set('Authorization', `Bearer ${authToken}`)
+      .send({ bidAmount: 750 });
+    expect(bid.status).toBe(200);
+    expect(bid.body.bidAmount).toBe(750);
+    expect(bid.body.status).toBe('Billed');
+
+    const scheduled = await request(app)
+      .put(`/api/customers/${customerId}/projects/${projectId}/schedule`)
+      .set('Authorization', `Bearer ${authToken}`)
+      .send({ scheduleDate: '2026-12-01' });
+    expect(scheduled.status).toBe(200);
+    expect(scheduled.body.status).toBe('Billed');
+
+    const completed = await request(app)
+      .put(`/api/customers/${customerId}/projects/${projectId}/complete`)
+      .set('Authorization', `Bearer ${authToken}`);
+    expect(completed.status).toBe(200);
+    expect(completed.body.status).toBe('Billed');
+    expect(completed.body.completedAt).toBeTruthy();
+  });
+
   test('should return 404 for non-existent customer', async () => {
     await ensureTestUser();
     
@@ -1256,6 +1287,12 @@ describe('Hero Request a Bid notices', () => {
     const customer = await Customer.findOne({ email: 'hero@example.com' });
     expect(customer.obtainedVia).toBe('hero-bid');
     expect(customer.heroBidUnread).toBe(true);
+    expect(customer.projects).toHaveLength(0);
+    expect(customer.serviceJobs).toHaveLength(0);
+    expect(customer.bids).toHaveLength(1);
+    expect(customer.bids[0].name).toBe('Alarm');
+    expect(customer.bids[0].description).toBe('New system');
+    expect(customer.address).toBe('1 Bid St');
   });
 
   test('notifies staff when an existing customer submits a bid without changing how that customer was obtained', async () => {
@@ -1277,6 +1314,9 @@ describe('Hero Request a Bid notices', () => {
     const customer = await Customer.findOne({ email: 'existing@example.com' });
     expect(customer.obtainedVia || '').not.toBe('hero-bid');
     expect(customer.heroBidUnread).toBe(true);
+    expect(customer.projects).toHaveLength(0);
+    expect(customer.serviceJobs).toHaveLength(0);
+    expect(customer.bids).toHaveLength(1);
   });
 
   test('clears the unread notice when staff open it and keeps the source', async () => {
@@ -1314,6 +1354,10 @@ describe('Hero Request a Bid notices', () => {
     const updated = await Customer.findById(customer._id);
     expect(updated.heroBidUnread).toBe(true);
     expect(updated.obtainedVia).toBe('hero-bid');
+    expect(updated.projects).toHaveLength(0);
+    expect(updated.serviceJobs).toHaveLength(0);
+    expect(updated.bids).toHaveLength(2);
+    expect(updated.bids[1].name).toBe('Second job');
   });
 });
 

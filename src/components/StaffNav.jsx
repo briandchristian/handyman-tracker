@@ -1,15 +1,15 @@
 /**
  * Desktop staff bar. Five daily sections stay on the bar. Part price, suppliers,
- * subcontractors, history, users, and bid alerts sit under More so the row
+ * subcontractors, history, quick picks, users, and bid alerts sit under More so the row
  * does not wrap. The bar matches the public header: white, uppercase badge,
  * and white buttons with black lettering, spaced and kept to the right.
  */
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import {
-  STAFF_NAV_ITEMS,
   isStaffNavActive,
   logoutStaff,
+  staffNavItemsFor,
   staffNavLabel,
 } from '../constants/staffNav';
 import BrandMark from './BrandMark';
@@ -21,8 +21,9 @@ export default function StaffNav() {
   const location = useLocation();
   const [moreOpen, setMoreOpen] = useState(false);
   const moreRef = useRef(null);
-  const primary = STAFF_NAV_ITEMS.filter((item) => item.primary);
-  const more = STAFF_NAV_ITEMS.filter((item) => !item.primary);
+  const items = staffNavItemsFor(localStorage.getItem('userRole'));
+  const primary = items.filter((item) => item.primary);
+  const more = items.filter((item) => !item.primary);
   const moreActive = more.some((item) => isStaffNavActive(item.path, location));
 
   useEffect(() => {

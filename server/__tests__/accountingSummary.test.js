@@ -1,5 +1,5 @@
 import { buildAccountingSummary, materialCost, bidWorksheetTotal, serviceJobForAccounting, partsSold } from '../lib/accountingSummary.js';
-import { subcontractorPartsJob } from '../lib/jobParts.js';
+import { subcontractorJobForAccounting, subcontractorPartsJob } from '../lib/jobParts.js';
 
 describe('accountingSummary', () => {
   test('computes material cost as qty × unit cost', () => {
@@ -451,7 +451,7 @@ describe('accountingSummary', () => {
     expect(summary.jobs[0]).toMatchObject({ materialCost: 16, billed: 40, partsSold: 40, profit: 24 });
   });
 
-  test('hours and rate on a service job show as Job Profit labor', () => {
+  test('customer labor on a service job stays in the bill and is not a labor cost', () => {
     const ticket = serviceJobForAccounting({
       _id: 'job1',
       name: 'IP Cameras for property',
@@ -467,14 +467,42 @@ describe('accountingSummary', () => {
     }, { _id: 'c1', name: 'Mike Dibble', accountNumber: 'A-1006' });
     const summary = buildAccountingSummary({ projects: [ticket] });
     expect(summary.jobs[0]).toMatchObject({
-      laborCost: 170,
+      laborCost: 0,
       billed: 1344,
       materialCost: 265,
       profit: 1079,
-      contribution: 909,
+      contribution: 1079,
     });
-    expect(summary.direct.labor).toBe(170);
-    expect(summary.direct.laborHours).toBe(2);
+    expect(summary.direct.labor).toBe(0);
+    expect(summary.direct.laborHours).toBe(0);
+  });
+
+  test('job labor cost is the pay rate on time entries, including warranty, not the customer rate', () => {
+    const ticket = serviceJobForAccounting({
+      _id: 'church',
+      name: 'Church cameras',
+      status: 'invoiced',
+      amountDue: 240,
+      hoursWorked: 2,
+      hourlyRate: 120,
+      laborPay: 240,
+    }, { _id: 'c1', name: 'Church' });
+    const summary = buildAccountingSummary({
+      projects: [ticket],
+      laborEntries: [
+        { workType: 'install', projectId: 'church', customerId: 'c1', hours: 2, hourlyCost: 35 },
+        { workType: 'warranty', projectId: 'church', customerId: 'c1', hours: 1, hourlyCost: 35 },
+        { workType: 'bidding', hours: 1, hourlyCost: 35 },
+      ],
+    });
+    expect(summary.jobs[0]).toMatchObject({
+      billed: 240,
+      laborCost: 105,
+      contribution: 135,
+    });
+    expect(summary.direct.labor).toBe(105);
+    expect(summary.direct.laborHours).toBe(3);
+    expect(summary.indirect.labor).toBe(35);
   });
 
   test('an expense follows a service job or a subcontractor work order', () => {
@@ -506,6 +534,7 @@ describe('accountingSummary', () => {
     expect(summary.jobs.find((job) => job.jobNumber === 'BRK-1')).toMatchObject({
       directExpenseCost: 9,
       laborCost: 0,
+      laborVariance: null,
     });
     expect(summary.direct.expenses).toBe(21);
   });
@@ -527,7 +556,215 @@ describe('accountingSummary', () => {
     expect(summary.taxCollected).toBe(13.1);
   });
 
-  test('a Brinks deposit does not count equipment revenue a second time', () => {
+  test('subcontractor labor cost is the worker pay rate and variance is the rate difference', () => {
+    const ticket = subcontractorJobForAccounting({
+      _id: 'wo-king',
+      workOrderNumber: '125346531',
+      principal: 'Brinks',
+      status: 'paid',
+      hoursWorked: 6,
+      hourlyRate: 85,
+      laborCostRate: 35,
+      travelPay: 75,
+      paidAmount: 1273,
+      equipmentLines: [
+        { description: 'Panel', quantity: 1, cost: 250 },
+        { description: 'Camera', quantity: 2, cost: 203 },
+        { description: 'Card', quantity: 1, cost: 32 },
+      ],
+    });
+    const summary = buildAccountingSummary({ projects: [ticket] });
+    expect(summary.jobs[0]).toMatchObject({
+      billed: 1273,
+      materialCost: 688,
+      laborCost: 210,
+      laborVariance: 300,
+      profit: 585,
+      contribution: 375,
+      paid: 1273,
+      balance: 0,
+    });
+    expect(summary.direct.labor).toBe(210);
+    expect(summary.direct.laborHours).toBe(6);
+    expect(summary.period.revenue).toBe(1273);
+    expect(summary.period.contribution).toBe(375);
+  });
+
+  test('a Brinks receipt splits one payment across jobs and stays out of revenue', () => {
+    const king = subcontractorJobForAccounting({
+      _id: 'wo-king',
+      workOrderNumber: '125346531',
+      siteName: 'John King',
+      completedDate: '2026-11-10',
+      paidAmount: 1,
+      hoursWorked: 6,
+      hourlyRate: 85,
+      travelPay: 75,
+      laborCostRate: 35,
+      equipmentLines: [{ description: 'Panel', quantity: 1, cost: 688 }],
+    });
+    const short = subcontractorJobForAccounting({
+      _id: 'wo-short',
+      workOrderNumber: 'q5qqewr',
+      siteName: 'Lobby',
+      completedDate: '2026-11-05',
+      hoursWorked: 1,
+      hourlyRate: 85,
+      equipmentLines: [{ description: 'Sensor', quantity: 1, cost: 100 }],
+    });
+    const legacy = subcontractorJobForAccounting({
+      _id: 'wo-old',
+      workOrderNumber: 'LEGACY',
+      completedDate: '2026-11-01',
+      paidAmount: 50,
+      hoursWorked: 1,
+      hourlyRate: 50,
+    });
+    const summary = buildAccountingSummary({
+      projects: [king, short, legacy],
+      from: '2026-11-01',
+      to: '2026-11-30',
+      brinksReceipts: [
+        {
+          _id: 'r1',
+          receiptDate: '2026-11-18',
+          reference: 'CHK-9',
+          amount: 1688,
+          allocations: [
+            { workOrderId: 'wo-king', amount: 1273 },
+            { workOrderId: 'wo-short', amount: 415 },
+          ],
+        },
+        {
+          _id: 'r-dec',
+          receiptDate: '2026-12-02',
+          amount: 20,
+          allocations: [{ workOrderId: 'wo-king', amount: 20 }],
+        },
+      ],
+    });
+    const jobs = Object.fromEntries(summary.jobs.map((job) => [job.jobNumber, job]));
+    expect(jobs['125346531'].paid).toBe(1293);
+    expect(jobs['125346531'].billed).toBe(1273);
+    expect(jobs.q5qqewr.paid).toBe(415);
+    expect(jobs.LEGACY.paid).toBe(50);
+    expect(summary.period.brinksReceipts).toEqual([
+      expect.objectContaining({
+        reference: 'CHK-9',
+        receiptDate: '2026-11-18',
+        amount: 1688,
+        allocations: [
+          expect.objectContaining({
+            workOrderId: 'wo-king',
+            amount: 1273,
+            jobLabel: '125346531 · John King',
+            billed: 1273,
+            variance: 0,
+          }),
+          expect.objectContaining({
+            workOrderId: 'wo-short',
+            amount: 415,
+            jobLabel: 'q5qqewr · Lobby',
+            billed: 185,
+            variance: 230,
+          }),
+        ],
+        assigned: 1688,
+        variance: 0,
+        complete: false,
+      }),
+    ]);
+    expect(summary.period.subcontractorIncome).toBe(1738);
+    expect(summary.period.revenue).toBe(summary.jobs.reduce((sum, job) => sum + job.billed, 0));
+  });
+
+  test('subcontractor income is the payment recorded on the ticket, on the paid date', () => {
+    const paidInNovember = subcontractorJobForAccounting({
+      _id: 'wo-king',
+      workOrderNumber: '125346531',
+      completedDate: '2026-11-10',
+      paidAmount: 1273,
+      paidDate: '2026-11-18',
+      hoursWorked: 6,
+      hourlyRate: 85,
+      travelPay: 75,
+      laborCostRate: 35,
+      equipmentLines: [{ description: 'Panel', quantity: 1, cost: 688 }],
+    });
+    const paidInDecember = subcontractorJobForAccounting({
+      _id: 'wo-later',
+      workOrderNumber: 'LATER',
+      completedDate: '2026-11-02',
+      paidAmount: 200,
+      paidDate: '2026-12-02',
+      hoursWorked: 1,
+      hourlyRate: 50,
+    });
+    const summary = buildAccountingSummary({
+      projects: [paidInNovember, paidInDecember],
+      from: '2026-11-01',
+      to: '2026-11-30',
+      checkingLines: [{
+        postedDate: '2026-11-18',
+        amount: 1473,
+        status: 'excluded',
+        categoryCode: 'BRINKS',
+      }],
+    });
+    expect(summary.period.subcontractorIncome).toBe(1273);
+    expect(summary.period.otherIncome).toBe(0);
+    expect(summary.period.revenue).toBe(1323);
+  });
+
+  test('subcontractor hours without a pay rate leave labor unknown', () => {
+    const ticket = subcontractorJobForAccounting({
+      _id: 'wo-open',
+      workOrderNumber: 'BRK-OPEN',
+      hoursWorked: 4,
+      hourlyRate: 65,
+      equipmentLines: [{ description: 'Keypad', quantity: 1, cost: 80, sold: 120 }],
+    });
+    const summary = buildAccountingSummary({ projects: [ticket] });
+    expect(summary.jobs[0]).toMatchObject({
+      billed: 380,
+      laborCost: 0,
+      laborVariance: null,
+      missingFields: ['labor'],
+    });
+    expect(summary.direct.labor).toBe(0);
+  });
+
+  test('a Brinks deposit does not count ticket labor or equipment a second time', () => {
+    const ticket = subcontractorJobForAccounting({
+      _id: 'wo1',
+      workOrderNumber: 'BRK-9',
+      hoursWorked: 4,
+      hourlyRate: 65,
+      laborCostRate: 45,
+      travelPay: 40,
+      equipmentLines: [{ description: 'Keypad', quantity: 1, cost: 80, sold: 120 }],
+    });
+    const summary = buildAccountingSummary({
+      projects: [ticket],
+      checkingLines: [{
+        postedDate: '2026-06-03',
+        amount: 400,
+        status: 'excluded',
+        categoryCode: 'BRINKS',
+        subcontractorWorkOrderId: 'wo1',
+      }],
+    });
+    expect(summary.jobs[0]).toMatchObject({
+      billed: 420,
+      laborCost: 180,
+      laborVariance: 80,
+    });
+    expect(summary.period.subcontractorIncome).toBe(0);
+    expect(summary.period.revenue).toBe(420);
+    expect(summary.period.contribution).toBe(160);
+  });
+
+  test('a Brinks bank deposit stays off subcontractor income', () => {
     const summary = buildAccountingSummary({
       projects: [
         subcontractorPartsJob({
@@ -539,14 +776,15 @@ describe('accountingSummary', () => {
       checkingLines: [{
         postedDate: '2026-06-03',
         amount: 100,
-        status: 'categorized',
-        categoryCode: 'INCOME',
+        status: 'excluded',
+        categoryCode: 'BRINKS',
         subcontractorWorkOrderId: 'wo1',
       }],
     });
     expect(summary.jobs[0].billed).toBe(15);
-    expect(summary.period.subcontractorIncome).toBe(85);
-    expect(summary.period.revenue).toBe(100);
+    expect(summary.period.subcontractorIncome).toBe(0);
+    expect(summary.period.otherIncome).toBe(0);
+    expect(summary.period.revenue).toBe(15);
   });
 
   test('a scheduled ticket with parts has not collected sales tax yet', () => {
@@ -614,18 +852,18 @@ describe('accountingSummary', () => {
     expect(june.indirect.byCostCenter).toEqual([]);
   });
 
-  test('a deposit filed to a subcontractor work order is income and not an expense', () => {
+  test('a bank deposit filed as Brinks is not subcontractor income', () => {
     const summary = buildAccountingSummary({
       checkingLines: [{
         postedDate: '2026-06-03',
         amount: 640,
-        status: 'categorized',
-        categoryCode: 'OFFICE',
+        status: 'excluded',
+        categoryCode: 'BRINKS',
         subcontractorWorkOrderId: 'wo1',
       }],
     });
-    expect(summary.period.subcontractorIncome).toBe(640);
-    expect(summary.period.revenue).toBe(640);
+    expect(summary.period.subcontractorIncome).toBe(0);
+    expect(summary.period.revenue).toBe(0);
     expect(summary.period.otherIncome).toBe(0);
     expect(summary.indirect.byCostCenter).toEqual([]);
     expect(summary.direct.expenses).toBe(0);
@@ -697,5 +935,87 @@ describe('accountingSummary', () => {
     });
     expect(summary.jobs[0]).toMatchObject({ billed: 80, paid: 80, balance: 0 });
     expect(summary.ar.balance).toBe(0);
+  });
+
+  test('marks job profit complete only when the status is finished and costs are known', () => {
+    const paid = serviceJobForAccounting({
+      _id: 'j1',
+      name: 'Cameras',
+      status: 'paid',
+      amountDue: 120,
+      hoursWorked: 2,
+      chargeLines: [{ description: 'Camera', sku: 'CAM-1', quantity: 1, price: 50, paid: 20 }],
+    }, { _id: 'c1', name: 'Church' });
+    const missingCost = serviceJobForAccounting({
+      _id: 'j2',
+      name: 'Door',
+      status: 'paid',
+      amountDue: 40,
+      chargeLines: [{ description: 'Contact', sku: 'DC-1', quantity: 1, price: 40, paid: '' }],
+    }, { _id: 'c1', name: 'Church' });
+    const invoiced = serviceJobForAccounting({
+      _id: 'j3',
+      name: 'Panel',
+      status: 'invoiced',
+      amountDue: 80,
+      chargeLines: [{ description: 'Panel', sku: 'PNL-1', quantity: 1, price: 80, paid: 30 }],
+    }, { _id: 'c1', name: 'Church' });
+    const summary = buildAccountingSummary({
+      projects: [
+        paid,
+        missingCost,
+        invoiced,
+        {
+          _id: 'p1',
+          name: 'Install',
+          status: 'Billed',
+          billAmount: 200,
+          materials: [{ item: 'Wire', quantity: 1, cost: 10 }],
+        },
+        {
+          _id: 'p2',
+          name: 'Open bill',
+          status: 'Billed',
+          billAmount: 90,
+          materials: [{ item: 'Pad', quantity: 1, cost: '' }],
+        },
+        {
+          _id: 'p3',
+          name: 'Done not billed',
+          status: 'Completed',
+          billAmount: 50,
+          materials: [{ item: 'Box', quantity: 1, cost: 5 }],
+        },
+      ],
+      laborEntries: [{
+        hours: 2,
+        hourlyCost: 35,
+        workType: 'install',
+        customerId: 'c1',
+        projectId: 'j1',
+      }],
+    });
+    expect(summary.jobs.find((job) => job.projectName === 'Cameras')).toMatchObject({
+      displayStatus: 'Paid',
+      profitComplete: true,
+    });
+    expect(summary.jobs.find((job) => job.projectName === 'Door')).toMatchObject({
+      displayStatus: 'Paid',
+      profitComplete: false,
+      missingFields: ['materialCost'],
+    });
+    expect(summary.jobs.find((job) => job.projectName === 'Panel')).toMatchObject({
+      displayStatus: 'Invoiced',
+      profitComplete: false,
+    });
+    expect(summary.jobs.find((job) => job.projectName === 'Install')).toMatchObject({
+      displayStatus: 'Billed',
+      profitComplete: true,
+    });
+    expect(summary.jobs.find((job) => job.projectName === 'Open bill').profitComplete).toBe(false);
+    expect(summary.jobs.find((job) => job.projectName === 'Done not billed')).toMatchObject({
+      displayStatus: 'Completed',
+      profitComplete: false,
+    });
   });
 });

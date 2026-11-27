@@ -73,7 +73,7 @@ describe('Accounting', () => {
     });
   });
 
-  test('saves a checking deposit against a subcontractor work order', async () => {
+  test('files a Brinks deposit as Brinks without a job', async () => {
     axios.get.mockImplementation((url) => {
       const path = String(url);
       if (path.includes('/api/subcontractor-work-orders')) {
@@ -110,18 +110,23 @@ describe('Accounting', () => {
     axios.put.mockResolvedValue({ data: { status: 'categorized' } });
 
     await renderAccounting();
-    const job = screen.getByLabelText('Job for BRINKS PAYMENT');
-    expect(within(job).getByRole('option', { name: 'BRK-2002 · Lobby (Brinks)' })).toBeInTheDocument();
-    await userEvent.selectOptions(job, 'subcontractor:wo1');
+    const category = screen.getByLabelText('Category for BRINKS PAYMENT');
+    expect(within(category).getByRole('option', { name: 'Brinks' })).toBeInTheDocument();
+    expect(within(screen.getByLabelText('Job for BRINKS PAYMENT')).queryByRole('option', { name: /BRK-2002/ })).not.toBeInTheDocument();
+    await userEvent.selectOptions(category, 'BRINKS');
     await userEvent.click(screen.getByRole('button', { name: /save category/i }));
 
     await waitFor(() => {
       expect(axios.put).toHaveBeenCalledWith(
         expect.stringContaining('/api/accounting/checking-lines/in'),
-        expect.objectContaining({ subcontractorWorkOrderId: 'wo1' }),
+        expect.objectContaining({ categoryCode: 'BRINKS' }),
         expect.any(Object)
       );
     });
+    const payload = axios.put.mock.calls.at(-1)[1];
+    expect(payload.subcontractorWorkOrderId).toBeUndefined();
+    expect(payload.customerId).toBeUndefined();
+    expect(payload.projectId).toBeUndefined();
   });
 
   test('files a sale against an inventory purchase so the cost follows the item', async () => {
@@ -336,6 +341,53 @@ describe('Accounting', () => {
     expect(screen.getAllByText('$160.00').length).toBeGreaterThan(0);
     expect(screen.queryByRole('link', { name: 'Dashboard' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Logout' })).not.toBeInTheDocument();
+  });
+
+  test('colors job profit by status and totals only the green jobs', async () => {
+    axios.get.mockResolvedValue({
+      data: {
+        ar: { billed: 0, paid: 0, balance: 0 },
+        ap: { receivedUnpaid: 0, paid: 0, balance: 0 },
+        taxCollected: 0,
+        jobs: [
+          {
+            customerName: 'Church',
+            projectName: 'Cameras',
+            displayStatus: 'Paid',
+            status: 'Billed',
+            profitComplete: true,
+            contribution: 80,
+            profit: 100,
+            billed: 200,
+            laborVariance: 300,
+          },
+          {
+            customerName: 'Ada',
+            projectName: 'Gate',
+            displayStatus: 'Scheduled',
+            status: 'Scheduled',
+            profitComplete: false,
+            contribution: 40,
+            profit: 40,
+            missingFields: ['labor'],
+          },
+        ],
+      },
+    });
+
+    await renderAccounting();
+
+    expect(await screen.findByTestId('completed-job-profit')).toHaveTextContent('$80.00');
+    expect(screen.getByTestId('job-profit-0')).toHaveClass('bg-emerald-200');
+    expect(screen.getByTestId('job-profit-0')).toHaveTextContent('$80.00');
+    expect(screen.getByTestId('job-profit-1')).toHaveClass('bg-amber-100');
+    expect(screen.getByTestId('job-labor-1')).toHaveClass('bg-red-100');
+    expect(screen.getByTestId('job-labor-variance-0')).toHaveTextContent('$300.00');
+    expect(screen.getByTestId('job-labor-variance-1')).toHaveTextContent('—');
+    expect(screen.getByTestId('job-billed-0')).toHaveClass('bg-emerald-200');
+    expect(screen.getByTestId('job-material-1')).toHaveClass('bg-yellow-100');
+    expect(screen.getByText('Paid')).toBeInTheDocument();
+    expect(screen.getByText('Scheduled')).toBeInTheDocument();
   });
 
   test('shows Direct vs Indirect totals and accepts an overhead expense', async () => {
@@ -621,16 +673,16 @@ describe('Accounting', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: 'Record overhead time' }));
     await userEvent.type(screen.getByLabelText('Hours'), '3');
-    await userEvent.type(screen.getByLabelText('Hourly cost'), '40');
     await userEvent.click(screen.getByRole('button', { name: 'Save time' }));
 
     await waitFor(() => {
       expect(axios.post).toHaveBeenCalledWith(
         expect.stringContaining('/api/labor-entries'),
-        expect.objectContaining({ hours: 3, hourlyCost: 40, workType: 'bidding' }),
+        expect.objectContaining({ hours: 3, workType: 'bidding' }),
         expect.any(Object)
       );
     });
+    expect(axios.post.mock.calls.find((call) => String(call[0]).includes('/api/labor-entries'))[1].hourlyCost).toBeUndefined();
 
     await userEvent.click(screen.getByRole('button', { name: 'Apply range' }));
     await waitFor(() => {
@@ -816,6 +868,102 @@ describe('Accounting', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Apply range' }));
     expect(fromInput).toHaveValue('2026-03-04');
     expect(toInput).toHaveValue('2026-03-18');
+  });
+
+  test('records one Brinks receipt across two jobs', async () => {
+    axios.get.mockImplementation((url) => {
+      const path = String(url);
+      if (path.includes('/api/subcontractor-work-orders')) {
+        return Promise.resolve({
+          data: [
+            { _id: 'wo1', workOrderNumber: '125346531', siteName: 'John King', principal: 'Brinks' },
+            { _id: 'wo2', workOrderNumber: 'q5qqewr', siteName: 'Lobby', principal: 'Brinks' },
+          ],
+        });
+      }
+      if (path.includes('/api/accounting/summary')) {
+        return Promise.resolve({
+          data: {
+            ar: { billed: 0, paid: 0, balance: 0 },
+            ap: { receivedUnpaid: 0, paid: 0, balance: 0 },
+            taxCollected: 0,
+            jobs: [],
+            direct: { materials: 0, labor: 0, expenses: 0, total: 0 },
+            indirect: { total: 0, byCostCenter: [] },
+            period: {
+              revenue: 2016,
+              otherIncome: 0,
+              subcontractorIncome: 0,
+              brinksReceipts: [{
+                id: 'r1',
+                receiptDate: '2026-11-18',
+                reference: 'CHK-9',
+                amount: 1688,
+                allocations: [
+                  { workOrderId: 'wo1', amount: 1273, jobLabel: '125346531 · John King', billed: 1273, variance: 0 },
+                  { workOrderId: 'wo2', amount: 415, jobLabel: 'q5qqewr · Lobby', billed: 743, variance: -328 },
+                ],
+                assigned: 1688,
+                variance: 0,
+                complete: false,
+              }],
+            },
+          },
+        });
+      }
+      return Promise.resolve({ data: [] });
+    });
+    axios.post.mockResolvedValue({ data: { _id: 'r1' } });
+
+    await renderAccounting();
+    fireEvent.click(screen.getByRole('button', { name: 'Brinks receipts' }));
+    const row = screen.getByTestId('brinks-receipt-0');
+    expect(row).toHaveTextContent('2026-11-18');
+    expect(row).toHaveTextContent('CHK-9');
+    expect(row).toHaveTextContent('$1,688.00');
+    expect(row).toHaveTextContent('125346531 · John King');
+    expect(row).toHaveTextContent('$1,273.00');
+    expect(row).toHaveTextContent('Open');
+    expect(screen.getByTestId('brinks-receipt-variance-0')).toHaveTextContent('$0.00');
+    expect(row).toHaveTextContent('-$328.00');
+    axios.put.mockResolvedValue({ data: { complete: true } });
+    await userEvent.click(screen.getByRole('button', { name: 'Mark complete' }));
+    await waitFor(() => {
+      expect(axios.put).toHaveBeenCalledWith(
+        expect.stringContaining('/api/brinks-receipts/r1'),
+        { complete: true },
+        expect.any(Object)
+      );
+    });
+
+    fireEvent.change(screen.getByLabelText('Receipt date'), { target: { value: '2026-11-18' } });
+    fireEvent.change(screen.getByLabelText('Receipt amount'), { target: { value: '1700' } });
+    await userEvent.selectOptions(screen.getByLabelText('Job 1'), 'wo1');
+    fireEvent.change(screen.getByLabelText('Amount for job 1'), { target: { value: '1273' } });
+    await userEvent.click(screen.getByRole('button', { name: 'Add job' }));
+    await userEvent.selectOptions(screen.getByLabelText('Job 2'), 'wo2');
+    fireEvent.change(screen.getByLabelText('Amount for job 2'), { target: { value: '415' } });
+    expect(screen.getByTestId('brinks-deposit-variance')).toHaveTextContent('$12.00');
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Deposit is complete' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save receipt' }));
+
+    await waitFor(() => {
+      expect(axios.post).toHaveBeenCalledWith(
+        expect.stringContaining('/api/brinks-receipts'),
+        {
+          receiptDate: '2026-11-18',
+          reference: '',
+          note: '',
+          amount: '1700',
+          complete: true,
+          allocations: [
+            { workOrderId: 'wo1', amount: '1273' },
+            { workOrderId: 'wo2', amount: '415' },
+          ],
+        },
+        expect.any(Object)
+      );
+    });
   });
 
   test('hydrates From/To from the query string after a remount', async () => {

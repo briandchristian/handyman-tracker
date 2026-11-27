@@ -164,6 +164,51 @@ describe('GET /api/subcontractor-work-orders', () => {
   });
 });
 
+describe('worker pay rate on a subcontractor ticket', () => {
+  test('snapshots the saver pay rate and keeps it when that rate later changes', async () => {
+    const User = mongoose.model('User');
+    try {
+      await User.updateOne({ _id: testUserId }, { laborRate: 35 });
+      const created = await createOrder({
+        workOrderNumber: '125346531',
+        hoursWorked: 0,
+        hourlyRate: 85,
+      });
+      expect(created.status).toBe(201);
+      expect(created.body.laborCostRate).toBeUndefined();
+
+      const worked = await request(app)
+        .put(`/api/subcontractor-work-orders/${created.body._id}`)
+        .set(auth())
+        .send({
+          workOrderNumber: '125346531',
+          hoursWorked: 6,
+          hourlyRate: 85,
+          travelPay: 75,
+        });
+      expect(worked.status).toBe(200);
+      expect(worked.body.laborPay).toBe(510);
+      expect(worked.body.laborCostRate).toBe(35);
+
+      await User.updateOne({ _id: testUserId }, { laborRate: 50 });
+      const edited = await request(app)
+        .put(`/api/subcontractor-work-orders/${created.body._id}`)
+        .set(auth())
+        .send({
+          workOrderNumber: '125346531',
+          hoursWorked: 6,
+          hourlyRate: 85,
+          travelPay: 75,
+          laborCostRate: 50,
+        });
+      expect(edited.status).toBe(200);
+      expect(edited.body.laborCostRate).toBe(35);
+    } finally {
+      await User.updateOne({ _id: testUserId }, { laborRate: 0 });
+    }
+  });
+});
+
 describe('PUT and DELETE /api/subcontractor-work-orders/:id', () => {
   test('updates totals and deletes the source document', async () => {
     const created = await createOrder();
@@ -231,5 +276,87 @@ describe('PUT and DELETE /api/subcontractor-work-orders/:id', () => {
       .delete(`/api/subcontractor-work-orders/${missingId}`)
       .set(auth());
     expect(del.status).toBe(404);
+  });
+
+  test('a Brinks receipt pays several jobs and replaces the amount typed on those tickets', async () => {
+    const first = await createOrder({ workOrderNumber: '125346531', siteName: 'John King' });
+    const second = await createOrder({ workOrderNumber: 'q5qqewr', siteName: 'Lobby', hoursWorked: 1, hourlyRate: 85, travelPay: 0, equipmentLines: [] });
+    expect(first.status).toBe(201);
+    expect(second.status).toBe(201);
+
+    const denied = await request(app)
+      .post('/api/brinks-receipts')
+      .set(staffAuth())
+      .send({ receiptDate: '2026-11-18', amount: 10, allocations: [{ workOrderId: first.body._id, amount: 10 }] });
+    expect(denied.status).toBe(403);
+
+    const mismatched = await request(app)
+      .post('/api/brinks-receipts')
+      .set(auth())
+      .send({
+        receiptDate: '2026-11-18',
+        amount: 100,
+        allocations: [
+          { workOrderId: first.body._id, amount: 60 },
+          { workOrderId: second.body._id, amount: 30 },
+        ],
+      });
+    expect(mismatched.status).toBe(201);
+    expect(mismatched.body).toMatchObject({ amount: 100, variance: 10, complete: false });
+
+    const decided = await request(app)
+      .put(`/api/brinks-receipts/${mismatched.body._id}`)
+      .set(auth())
+      .send({ complete: true });
+    expect(decided.status).toBe(200);
+    expect(decided.body).toMatchObject({ complete: true, variance: 10 });
+    await request(app).delete(`/api/brinks-receipts/${mismatched.body._id}`).set(auth());
+
+    const saved = await request(app)
+      .post('/api/brinks-receipts')
+      .set(auth())
+      .send({
+        receiptDate: '2026-11-18',
+        reference: 'CHK-9',
+        amount: 1688,
+        allocations: [
+          { workOrderId: first.body._id, amount: 1273 },
+          { workOrderId: second.body._id, amount: 415 },
+        ],
+      });
+    expect(saved.status).toBe(201);
+    expect(saved.body.amount).toBe(1688);
+
+    const listed = await request(app).get('/api/subcontractor-work-orders').set(auth());
+    const king = listed.body.find((order) => order.workOrderNumber === '125346531');
+    const short = listed.body.find((order) => order.workOrderNumber === 'q5qqewr');
+    expect(king.paidAmount).toBe(1273);
+    expect(String(king.paidDate).slice(0, 10)).toBe('2026-11-18');
+    expect(king.receiptPayments).toEqual([
+      expect.objectContaining({ reference: 'CHK-9', amount: 1273 }),
+    ]);
+    expect(short.paidAmount).toBe(415);
+
+    const kept = await request(app)
+      .put(`/api/subcontractor-work-orders/${first.body._id}`)
+      .set(auth())
+      .send({
+        workOrderNumber: '125346531',
+        siteName: 'John King',
+        paidAmount: 1,
+        paidDate: '2026-01-01',
+        hoursWorked: 2,
+        hourlyRate: 55,
+        travelPay: 20,
+        equipmentLines: [{ description: 'Motion', quantity: 2, cost: 18, reimbursable: true }],
+      });
+    expect(kept.status).toBe(200);
+    expect(kept.body.paidAmount).toBe(1273);
+    expect(String(kept.body.paidDate).slice(0, 10)).toBe('2026-11-18');
+
+    const removed = await request(app).delete(`/api/brinks-receipts/${saved.body._id}`).set(auth());
+    expect(removed.status).toBe(200);
+    const after = await request(app).get('/api/subcontractor-work-orders').set(auth());
+    expect(after.body.find((order) => order.workOrderNumber === '125346531').paidAmount).toBeNull();
   });
 });

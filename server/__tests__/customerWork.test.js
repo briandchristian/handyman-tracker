@@ -224,6 +224,33 @@ describe('customer job tickets', () => {
     expect(validateServiceJob({ name: 'Keypad', taxRate: -1 }).error).toMatch(/tax/i);
   });
 
+  test('leaves tax unset until a rate or tax-exempt zero is chosen', () => {
+    const unset = validateServiceJob({
+      name: 'Imported cameras',
+      chargeLines: [{ description: 'Camera', quantity: 1, price: 180 }],
+    });
+    expect(unset.value.taxRate).toBeNull();
+    expect(unset.value.tax).toBe(0);
+
+    const exempt = validateServiceJob({
+      name: 'Imported cameras',
+      taxRate: 0,
+      chargeLines: [{ description: 'Camera', quantity: 1, price: 180 }],
+    });
+    expect(exempt.value.taxRate).toBe(0);
+  });
+
+  test('importing a bid leaves tax rate unset', () => {
+    const draft = jobDraftFromBid({
+      name: 'Cameras',
+      quotedAmount: 720,
+      lines: [{ description: 'Camera', quantity: 4, estimate: 180 }],
+    });
+    expect(draft.taxRate).toBeNull();
+    const checked = validateServiceJob(draft);
+    expect(checked.value.taxRate).toBeNull();
+  });
+
   test('sums what a customer owes and what they have paid', () => {
     expect(customerJobMoney([
       { amountDue: 160, paidAmount: 100 },
@@ -233,7 +260,7 @@ describe('customer job tickets', () => {
 });
 
 describe('customer bids and projects', () => {
-  test('sets the quoted amount to the sum of quantity times estimate', () => {
+  test('keeps a quoted amount entered by hand', () => {
     const checked = validateBid({
       name: 'Cameras and access',
       status: 'revised',
@@ -246,13 +273,17 @@ describe('customer bids and projects', () => {
     expect(checked.error).toBeUndefined();
     expect(checked.value.status).toBe('revised');
     expect(checked.value.linesTotal).toBe(7250);
-    expect(checked.value.quotedAmount).toBe(7250);
+    expect(checked.value.quotedAmount).toBe(9100);
   });
 
-  test('a bid with no priced lines quotes zero', () => {
+  test('a bid with no priced lines keeps the quoted amount', () => {
     const checked = validateBid({ name: 'Lump sum', quotedAmount: 5000, lines: [] });
-    expect(checked.value.quotedAmount).toBe(0);
+    expect(checked.value.quotedAmount).toBe(5000);
     expect(checked.value.linesTotal).toBe(0);
+  });
+
+  test('rejects a quoted amount below zero', () => {
+    expect(validateBid({ name: 'Quote', quotedAmount: -1 }).error).toMatch(/quoted amount/i);
   });
 
   test('uses the line total when no quoted amount is entered', () => {
@@ -262,6 +293,50 @@ describe('customer bids and projects', () => {
     });
     expect(checked.value.status).toBe('draft');
     expect(checked.value.quotedAmount).toBe(280);
+  });
+
+  test('adds estimated hours times the company hourly rate into the quote', () => {
+    const checked = validateBid({
+      name: 'Panel service',
+      estimatedHours: 3.5,
+      hourlyRate: 120,
+      lines: [{ description: 'Keypad', quantity: 1, estimate: 85 }],
+    });
+    expect(checked.error).toBeUndefined();
+    expect(checked.value.estimatedHours).toBe(3.5);
+    expect(checked.value.hourlyRate).toBe(120);
+    expect(checked.value.linesTotal).toBe(85);
+    expect(checked.value.quotedAmount).toBe(505);
+  });
+
+  test('keeps a hand-entered quote when estimated hours change the labor total', () => {
+    const checked = validateBid({
+      name: 'Cameras',
+      quotedAmount: 900,
+      estimatedHours: 2,
+      hourlyRate: 120,
+      lines: [{ description: 'Camera', quantity: 1, estimate: 400 }],
+    });
+    expect(checked.value.quotedAmount).toBe(900);
+    expect(checked.value.estimatedHours).toBe(2);
+    expect(checked.value.hourlyRate).toBe(120);
+  });
+
+  test('rejects estimated hours or a bid hourly rate below zero', () => {
+    expect(validateBid({ name: 'Quote', estimatedHours: -1 }).error).toMatch(/estimated hours/i);
+    expect(validateBid({ name: 'Quote', hourlyRate: -5 }).error).toMatch(/hourly rate/i);
+  });
+
+  test('imports the bid hourly rate onto a new job draft', () => {
+    const draft = jobDraftFromBid({
+      name: 'Panel service',
+      quotedAmount: 505,
+      estimatedHours: 3.5,
+      hourlyRate: 120,
+      lines: [{ description: 'Keypad', quantity: 1, estimate: 85 }],
+    });
+    expect(draft.hourlyRate).toBe(120);
+    expect(draft.hoursWorked).toBe(0);
   });
 
   test('requires a bid name and a project name', () => {

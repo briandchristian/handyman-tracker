@@ -314,7 +314,7 @@ describe('expenses', () => {
     const summary = await request(app).get('/api/accounting/summary').set(auth());
     expect(summary.status).toBe(200);
     expect(summary.body.jobs.find((job) => job.jobNumber === 'A-1006-J0001')).toMatchObject({
-      laborCost: 170,
+      laborCost: 0,
       directExpenseCost: 12,
     });
     expect(summary.body.jobs.find((job) => job.jobNumber === 'BRK-2002')).toMatchObject({
@@ -336,7 +336,7 @@ describe('expenses', () => {
 });
 
 describe('labor entries', () => {
-  test('stores hourlyCost and uses user laborRate when omitted', async () => {
+  test('copies the person pay rate onto time and ignores a typed hourly cost', async () => {
     const { customerId, projectId } = await seedJob();
     const explicit = await request(app)
       .post('/api/labor-entries')
@@ -350,7 +350,7 @@ describe('labor entries', () => {
         projectId,
       });
     expect(explicit.status).toBe(201);
-    expect(explicit.body.hourlyCost).toBe(50);
+    expect(explicit.body.hourlyCost).toBe(45);
 
     const fromRate = await request(app)
       .post('/api/labor-entries')
@@ -370,11 +370,15 @@ describe('labor entries', () => {
       .set(auth())
       .send({ date: '2026-09-12', hours: 3, hourlyCost: 40, workType: 'bidding' });
     expect(bidding.status).toBe(201);
+    expect(bidding.body.hourlyCost).toBe(45);
 
     const summary = await request(app).get('/api/accounting/summary').set(auth());
-    expect(summary.body.direct.labor).toBe(145);
-    expect(summary.body.indirect.labor).toBe(120);
-    expect(summary.body.jobs[0].contribution).toBe(275);
+    expect(summary.body.direct.labor).toBe(135);
+    expect(summary.body.indirect.labor).toBe(135);
+    expect(summary.body.jobs[0].laborCost).toBe(135);
+    expect(summary.body.jobs[0].billed).toBe(360);
+    expect(summary.body.jobs[0].materialCost).toBe(80);
+    expect(summary.body.jobs[0].contribution).toBe(145);
   });
 
   test('updates job hours and keeps them on the same job', async () => {
@@ -406,7 +410,7 @@ describe('labor entries', () => {
       });
     expect(updated.status).toBe(200);
     expect(updated.body.hours).toBe(3.5);
-    expect(updated.body.hourlyCost).toBe(40);
+    expect(updated.body.hourlyCost).toBe(45);
     expect(updated.body.workType).toBe('service');
     expect(updated.body.notes).toBe('Service call');
     expect(String(updated.body.customerId)).toBe(customerId);

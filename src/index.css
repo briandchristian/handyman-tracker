@@ -54,6 +54,12 @@
   .field {
     @apply block w-full rounded-lg border border-emerald-200 bg-white p-3 text-base text-slate-900 shadow-md placeholder:text-slate-400 focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/30;
   }
+  input[type='date'].field,
+  input[type='number'].field,
+  input[type='text'].field {
+    -webkit-appearance: none;
+    appearance: none;
+  }
   .field-label {
     @apply block text-sm font-medium text-slate-700 mb-1;
   }
@@ -90,7 +96,6 @@ input,
 select,
 textarea {
   color: #0f172a;
-  background-color: #ffffff;
 }
 
 button:focus-visible,

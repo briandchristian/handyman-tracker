@@ -172,6 +172,30 @@ describe('SubcontractorJobs', () => {
     });
   });
 
+  test('shows the Brinks receipt that paid the job and keeps that amount', async () => {
+    axios.get.mockImplementation((url) => {
+      if (String(url).includes('/api/quick-picks')) return Promise.resolve({ data: { quickPicks: [] } });
+      return Promise.resolve({
+        data: [{
+          ...orders[0],
+          paidAmount: 1273,
+          paidDate: '2026-11-18',
+          variance: 1107,
+          receiptPayments: [
+            { receiptId: 'r1', receiptDate: '2026-11-18', reference: 'CHK-9', amount: 1273 },
+          ],
+        }],
+      });
+    });
+    renderAt('/subcontractor/wo1?edit=1');
+    await openEditorSections();
+    expect(screen.getByTestId('receipt-payment-0')).toHaveTextContent('2026-11-18');
+    expect(screen.getByTestId('receipt-payment-0')).toHaveTextContent('CHK-9');
+    expect(screen.getByTestId('receipt-payment-0')).toHaveTextContent('$1,273.00');
+    expect(screen.getByLabelText(/paid by brinks/i)).toHaveAttribute('readonly');
+    expect(screen.getByLabelText(/paid date/i)).toHaveAttribute('readonly');
+  });
+
   test('filters the list by status', async () => {
     axios.get.mockResolvedValue({ data: orders });
     await renderList();

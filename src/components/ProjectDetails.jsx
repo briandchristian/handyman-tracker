@@ -38,6 +38,21 @@ import {
 import { jobQuotedAmount, bidWorksheetTotal } from '../../server/lib/accountingSummary.js';
 import { formatCustomerLabel, formatJobLabel, jobLinesToDate } from '../constants/jobIdentity';
 import { AlignedFormGrid, AlignedFormField } from './common/AlignedFormGrid';
+import {
+  fieldToneClass,
+  hoursWorkflowMessage,
+  hoursWorkflowTone,
+  materialCostTone,
+  projectBillTone,
+  projectWorkflowTones,
+} from '../../server/lib/jobFields.js';
+
+function entryCue(typed, savedTone) {
+  const typedIn = typed === 0 || (typed !== '' && typed != null && String(typed).trim() !== '');
+  if (typedIn) return fieldToneClass('done');
+  if (savedTone === 'done') return '';
+  return fieldToneClass(savedTone);
+}
 
 function getLastIssuedQuoteFromNotes(notes = []) {
   if (!Array.isArray(notes)) return null;
@@ -57,6 +72,7 @@ function getLastIssuedQuoteFromNotes(notes = []) {
 export default function ProjectDetails() {
   const { customerId, projectId } = useParams();
   const navigate = useNavigate();
+  const canReviseRecords = localStorage.getItem('userRole') !== 'staff';
   const [project, setProject] = useState(null);
   const [customer, setCustomer] = useState(null);
   const [error, setError] = useState(null);
@@ -644,7 +660,6 @@ export default function ProjectDetails() {
         customerId,
         projectId,
       };
-      if (newLabor.hourlyCost !== '') payload.hourlyCost = parseFloat(newLabor.hourlyCost);
       await axios.post(`${API_BASE_URL}/api/labor-entries`, payload, {
         headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
       });
@@ -768,8 +783,6 @@ export default function ProjectDetails() {
         workType: editLabor.workType,
         notes: editLabor.notes,
       };
-      if (editLabor.hourlyCost !== '') payload.hourlyCost = parseFloat(editLabor.hourlyCost);
-      else payload.hourlyCost = '';
       await axios.put(`${API_BASE_URL}/api/labor-entries/${laborId}`, payload, {
         headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
       });
@@ -1455,21 +1468,21 @@ export default function ProjectDetails() {
           </div>
           <div>
             <p className="text-gray-600 mb-1">Bid Amount:</p>
-            <p className="text-black font-medium text-lg">${project.bidAmount ? project.bidAmount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : 'Not set'}</p>
+            <p data-testid="project-bid-amount" className={`text-black font-medium text-lg inline-block rounded px-1 ${fieldToneClass(projectWorkflowTones(project).bid)}`}>${project.bidAmount ? project.bidAmount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : 'Not set'}</p>
           </div>
           <div>
             <p className="text-gray-600 mb-1">Bill Amount:</p>
-            <p className="text-black font-medium text-lg">${project.billAmount ? project.billAmount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : 'Not set'}</p>
+            <p data-testid="project-bill-amount" className={`text-black font-medium text-lg inline-block rounded px-1 ${fieldToneClass(projectBillTone(project))}`}>${project.billAmount ? project.billAmount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : 'Not set'}</p>
           </div>
           <div>
             <p className="text-gray-600 mb-1">Paid to Date:</p>
-            <p className="text-black font-medium text-lg">
+            <p data-testid="project-paid-to-date" className={`text-black font-medium text-lg inline-block rounded px-1 ${fieldToneClass(projectWorkflowTones(project).paid)}`}>
               ${(parseFloat(project.paidToDate || 0)).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </p>
           </div>
           <div>
             <p className="text-gray-600 mb-1">Tax Rate:</p>
-            <p className="text-black font-medium text-lg">
+            <p data-testid="project-tax-rate" className={`text-black font-medium text-lg inline-block rounded px-1 ${fieldToneClass(projectWorkflowTones(project).tax)}`}>
               {effectiveTaxRate.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%
             </p>
           </div>
@@ -1487,7 +1500,7 @@ export default function ProjectDetails() {
           </div>
           <div>
             <p className="text-gray-600 mb-1">Schedule Date:</p>
-            <p className="text-black font-medium">
+            <p data-testid="project-schedule-date" className={`text-black font-medium inline-block rounded px-1 ${fieldToneClass(projectWorkflowTones(project).schedule)}`}>
               {project.scheduleDate ? format(new Date(project.scheduleDate), 'PPP') : 'Not scheduled'}
             </p>
           </div>
@@ -1506,7 +1519,7 @@ export default function ProjectDetails() {
               placeholder="Enter bid amount" 
               value={bidAmount} 
               onChange={e => setBidAmount(e.target.value)} 
-              className="p-2 border border-gray-300 rounded bg-gray-100 text-black flex-1" 
+              className={`p-2 border rounded text-black flex-1 ${entryCue(bidAmount, projectWorkflowTones(project).bid) || 'border-gray-300 bg-gray-100'}`}
             />
             <button onClick={submitBid} className="bg-blue-500 text-white p-2 rounded hover:bg-blue-600 w-full sm:w-auto">Submit Bid</button>
           </div>
@@ -1522,7 +1535,7 @@ export default function ProjectDetails() {
               placeholder="Enter bill amount" 
               value={billAmount} 
               onChange={e => setBillAmount(e.target.value)} 
-              className="p-2 border border-gray-300 rounded bg-gray-100 text-black flex-1" 
+              className={`p-2 border rounded text-black flex-1 ${entryCue(billAmount, projectWorkflowTones(project).bill) || 'border-gray-300 bg-gray-100'}`}
             />
             <button onClick={submitBill} className="bg-blue-500 text-white p-2 rounded hover:bg-blue-600 w-full sm:w-auto">Submit Bill</button>
           </div>
@@ -1537,7 +1550,7 @@ export default function ProjectDetails() {
               placeholder="Enter tax rate"
               value={taxRateAmount}
               onChange={e => setTaxRateAmount(e.target.value)}
-              className="p-2 border border-gray-300 rounded bg-gray-100 text-black flex-1"
+              className={`p-2 border rounded text-black flex-1 ${entryCue(taxRateAmount, projectWorkflowTones(project).tax) || 'border-gray-300 bg-gray-100'}`}
             />
             <button onClick={submitTaxRate} className="bg-blue-500 text-white p-2 rounded hover:bg-blue-600 w-full sm:w-auto">
               Save Tax Rate
@@ -1554,7 +1567,7 @@ export default function ProjectDetails() {
               placeholder="Enter paid amount"
               value={paidToDateAmount}
               onChange={e => setPaidToDateAmount(e.target.value)}
-              className="p-2 border border-gray-300 rounded bg-gray-100 text-black flex-1"
+              className={`p-2 border rounded text-black flex-1 ${entryCue(paidToDateAmount, projectWorkflowTones(project).paid) || 'border-gray-300 bg-gray-100'}`}
             />
             <button onClick={submitPaidToDate} className="bg-blue-500 text-white p-2 rounded hover:bg-blue-600 w-full sm:w-auto">
               Record Payment
@@ -1570,7 +1583,7 @@ export default function ProjectDetails() {
               type="date" 
               value={scheduleDate} 
               onChange={e => setScheduleDate(e.target.value)} 
-              className="p-2 border border-gray-300 rounded bg-gray-100 text-black flex-1" 
+              className={`p-2 border rounded text-black flex-1 ${entryCue(scheduleDate, projectWorkflowTones(project).schedule) || 'border-gray-300 bg-gray-100'}`}
             />
             <button onClick={submitSchedule} className="bg-blue-500 text-white p-2 rounded hover:bg-blue-600 w-full sm:w-auto">Schedule Job</button>
           </div>
@@ -1940,7 +1953,7 @@ export default function ProjectDetails() {
                         placeholder="Paid ($)"
                         value={editMaterial.cost}
                         onChange={(e) => setEditMaterial({ ...editMaterial, cost: e.target.value })}
-                        className="w-full p-2 border border-gray-300 rounded bg-gray-100 text-black"
+                        className={`w-full p-2 border rounded text-black ${fieldToneClass(editMaterial.cost === '' || editMaterial.cost == null ? 'missing' : 'done') || 'border-gray-300 bg-gray-100'}`}
                       />
                       <input
                         type="number"
@@ -2018,7 +2031,7 @@ export default function ProjectDetails() {
                           Qty: <span className="text-black">{mat.quantity}</span>
                         </p>
                         <p className="text-gray-600">
-                          Paid: <span className="text-black">${parseFloat(mat.cost || 0).toFixed(2)}</span>
+                          Paid: <span className={`rounded px-1 text-black ${fieldToneClass(materialCostTone(mat))}`}>${parseFloat(mat.cost || 0).toFixed(2)}</span>
                         </p>
                         <p className="text-gray-600">
                           Sold: <span className="text-black">${parseFloat(mat.sold || 0).toFixed(2)}</span>
@@ -2268,6 +2281,7 @@ export default function ProjectDetails() {
                         {expense.payee && expense.description ? ` · ${expense.description}` : ''}
                       </p>
                     </div>
+                    {canReviseRecords ? (
                     <div className="flex flex-wrap gap-2 shrink-0">
                       <button
                         type="button"
@@ -2286,6 +2300,7 @@ export default function ProjectDetails() {
                         Delete
                       </button>
                     </div>
+                    ) : null}
                   </div>
                 )}
               </div>
@@ -2345,8 +2360,41 @@ export default function ProjectDetails() {
       <SectionToggle nested title="Job hours">
         <p className="text-sm text-gray-600 mb-3">Install, service, consult, and warranty time on this job. Bidding time is recorded in Accounting.</p>
         <p data-testid="job-hours-hourly-cost-help" className="text-sm text-gray-600 mb-3">
-          Billed labor is already on Bill Amount. This field is your internal cost for contribution, not the customer labor rate.
+          Your pay rate is copied onto each entry and is what the company owes you. The customer labor rate is what this job charges. Warranty is not billed.
         </p>
+        <div className="flex flex-wrap items-end gap-2 mb-4">
+          <label className="text-sm text-gray-700" htmlFor="project-customer-rate">
+            Customer labor rate
+            <input
+              id="project-customer-rate"
+              type="number"
+              min="0"
+              step="0.01"
+              defaultValue={project.customerLaborRate ?? ''}
+              key={project.customerLaborRate ?? 'unset'}
+              className="mt-1 block w-32 p-2 border border-gray-300 rounded bg-gray-100 text-black"
+            />
+          </label>
+          <button
+            type="button"
+            className="bg-slate-900 text-white px-3 py-2 rounded"
+            onClick={async () => {
+              const rate = document.getElementById('project-customer-rate').value;
+              try {
+                await axios.put(
+                  `${API_BASE_URL}/api/customers/${customerId}/projects/${projectId}`,
+                  { customerLaborRate: Number(rate) },
+                  { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } },
+                );
+                fetchProject({ saved: 'Saved' });
+              } catch (err) {
+                alert(err.response?.data?.msg || 'Failed to save the customer labor rate');
+              }
+            }}
+          >
+            Save customer rate
+          </button>
+        </div>
         {jobLabor.length > 0 ? (
           <div className="mb-4 space-y-3">
             {jobLabor.map((entry) => (
@@ -2371,15 +2419,6 @@ export default function ProjectDetails() {
                         aria-label="Edit Hours"
                         value={editLabor.hours}
                         onChange={(e) => setEditLabor({ ...editLabor, hours: e.target.value })}
-                        className="w-full p-2 border border-gray-300 rounded bg-gray-100 text-black"
-                      />
-                      <input
-                        type="number"
-                        step="0.01"
-                        aria-label="Edit your cost per hour (not the customer labor rate)"
-                        placeholder="Staff rate if blank"
-                        value={editLabor.hourlyCost}
-                        onChange={(e) => setEditLabor({ ...editLabor, hourlyCost: e.target.value })}
                         className="w-full p-2 border border-gray-300 rounded bg-gray-100 text-black"
                       />
                       <select
@@ -2431,10 +2470,13 @@ export default function ProjectDetails() {
                   <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-3 min-w-0">
                     <div className="min-w-0 flex-1 text-black text-sm">
                       <p className="font-semibold">
-                        {entry.hours} hrs · {LABOR_WORK_TYPES.find((type) => type.value === entry.workType)?.label || entry.workType} · ${Number(entry.hourlyCost || 0).toFixed(2)}/hr
+                        {entry.hours} hrs · {LABOR_WORK_TYPES.find((type) => type.value === entry.workType)?.label || entry.workType}
+                        {entry.userId?.username ? ` · ${entry.userId.username}` : ''}
+                        {entry.hourlyCost == null ? '' : ` · $${Number(entry.hourlyCost || 0).toFixed(2)}/hr`}
                       </p>
                       {entry.notes ? <p className="text-gray-600 mt-1">{entry.notes}</p> : null}
                     </div>
+                    {canReviseRecords ? (
                     <div className="flex flex-wrap gap-2 shrink-0">
                       <button
                         type="button"
@@ -2453,13 +2495,16 @@ export default function ProjectDetails() {
                         Delete
                       </button>
                     </div>
+                    ) : null}
                   </div>
                 )}
               </div>
             ))}
           </div>
         ) : (
-          <p className="text-gray-600 mb-3">No hours logged yet.</p>
+          <p data-testid="project-hours-status" className={`mb-3 rounded px-2 py-1 ${fieldToneClass(hoursWorkflowTone({ status: project.status, timeEntryCount: jobLabor.length, recordKind: 'project' }))}`}>
+            {hoursWorkflowMessage(hoursWorkflowTone({ status: project.status, timeEntryCount: jobLabor.length, recordKind: 'project' }))}
+          </p>
         )}
         <AlignedFormGrid testId="add-job-labor-grid">
           <AlignedFormField label="Date" htmlFor="job-labor-date" className="col-span-12 md:col-span-3">
@@ -2478,17 +2523,6 @@ export default function ProjectDetails() {
               step="0.25"
               value={newLabor.hours}
               onChange={(e) => setNewLabor({ ...newLabor, hours: e.target.value })}
-              className="w-full p-2 border border-gray-300 rounded bg-gray-100 text-black"
-            />
-          </AlignedFormField>
-          <AlignedFormField label="Your cost per hour (not the customer labor rate)" htmlFor="job-labor-rate" className="col-span-6 md:col-span-2">
-            <input
-              id="job-labor-rate"
-              type="number"
-              step="0.01"
-              placeholder="Staff rate if blank"
-              value={newLabor.hourlyCost}
-              onChange={(e) => setNewLabor({ ...newLabor, hourlyCost: e.target.value })}
               className="w-full p-2 border border-gray-300 rounded bg-gray-100 text-black"
             />
           </AlignedFormField>

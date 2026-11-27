@@ -214,14 +214,22 @@ describe('categorizeCheckingLine', () => {
     expect(categorizeCheckingLine({ ...withdrawal, note: 'Already noted' }, { categoryCode: 'FUEL' }).value.note).toBe('Already noted');
   });
 
-  test('files a deposit on a subcontractor work order and clears any customer job', () => {
+  test('files a Brinks deposit with no job', () => {
     const result = categorizeCheckingLine(
-      { amount: 640, description: 'BRINKS PAYMENT', status: 'uncategorized' },
-      { categoryCode: 'INCOME', subcontractorWorkOrderId: 'wo1', customerId: 'c1', projectId: 'p1' }
+      {
+        amount: 640,
+        description: 'BRINKS PAYMENT',
+        status: 'uncategorized',
+        subcontractorWorkOrderId: 'wo1',
+        customerId: 'c1',
+        projectId: 'p1',
+      },
+      { categoryCode: 'BRINKS', subcontractorWorkOrderId: 'wo1', customerId: 'c1', projectId: 'p1' }
     );
     expect(result.value).toMatchObject({
-      status: 'categorized',
-      subcontractorWorkOrderId: 'wo1',
+      status: 'excluded',
+      categoryCode: 'BRINKS',
+      subcontractorWorkOrderId: '',
       customerId: '',
       projectId: '',
     });

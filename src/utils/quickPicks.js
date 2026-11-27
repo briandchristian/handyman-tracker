@@ -12,7 +12,13 @@
  * and is not added again. Quantity stays editable on the bid line.
  * The visible list keeps a dragged order. Lines with no saved position
  * stay in name order. The dropdown is always name order.
+ * The Quick picks page edits this same list. Bids, jobs, and work orders read it.
+ * A shelf item can become a quick pick: paid is the inventory cost, and the
+ * price is that cost plus 30%. A quick pick can become an inventory record
+ * with none on the shelf yet, so a part saved from a job can be stocked later.
  */
+
+import { priceFromPaid } from './linePrice.js';
 
 export function normalizeQuickPick(input) {
   const description = String(input?.description || '').trim();
@@ -116,6 +122,104 @@ export function quickPickStock(pick, items = []) {
   const onHand = Math.max(0, Number(item.currentStock) || 0);
   if (onHand <= 0) return { status: 'out', onHand: 0, item };
   return { status: 'in', onHand, item };
+}
+
+/** Shelf cost becomes Paid. The charge is that cost plus 30%. */
+export function quickPickFromInventory(item) {
+  const description = String(item?.name || item?.description || '').trim();
+  const sku = String(item?.sku || '').trim();
+  const raw = item?.lastPrice;
+  const known = !(raw === '' || raw == null) && Number.isFinite(Number(raw)) && Number(raw) >= 0;
+  if (!known) return { description, sku, price: '', paid: '' };
+  const paid = Math.round(Number(raw) * 100) / 100;
+  const price = priceFromPaid(paid);
+  return { description, sku, price: price == null ? '' : price, paid };
+}
+
+/** Same record the job list creates when a quick pick is not on the shelf yet. */
+export function inventoryRecordFromQuickPick(pick) {
+  return {
+    name: String(pick?.description || pick?.sku || '').trim(),
+    sku: String(pick?.sku || '').trim(),
+    description: pick?.description || '',
+    currentStock: 0,
+    lastPrice: Number(pick?.paid) || 0,
+    unit: 'each',
+  };
+}
+
+/** The shelf item is already a quick pick when the SKU matches, or the name matches a pick with no SKU. */
+export function inventoryOnQuickPickList(item, picks) {
+  return matchingQuickPick(picks, {
+    description: String(item?.name || '').trim(),
+    sku: String(item?.sku || '').trim(),
+  });
+}
+
+/** Quick picks that still need an inventory record. */
+export function picksMissingFromInventory(picks, items) {
+  const shelf = Array.isArray(items) ? items : [];
+  return (Array.isArray(picks) ? picks : []).filter((pick) => quickPickStock(pick, shelf).status === 'missing');
+}
+
+function readAddQuantity(quantity) {
+  if (quantity === '' || quantity == null) return 1;
+  const amount = Number(quantity);
+  if (!Number.isFinite(amount) || amount <= 0) return 1;
+  return Math.round(amount * 100) / 100;
+}
+
+function readSetQuantity(quantity) {
+  if (quantity === '' || quantity == null) return null;
+  const amount = Number(quantity);
+  if (!Number.isFinite(amount) || amount < 0) return null;
+  return Math.round(amount * 100) / 100;
+}
+
+/**
+ * Not in inventory: create the shelf record.
+ * Out of stock: the record exists, so add a quantity onto it.
+ * In stock: the job list stops here. The admin list uses inventoryQuantityChange.
+ */
+export function inventoryAddForPick(pick, items, quantity) {
+  const stock = quickPickStock(pick, items);
+  if (stock.status === 'missing') {
+    return { kind: 'create', body: inventoryRecordFromQuickPick(pick) };
+  }
+  if (stock.status === 'out' && stock.item?._id) {
+    return {
+      kind: 'stock',
+      itemId: String(stock.item._id),
+      body: {
+        type: 'add',
+        quantity: readAddQuantity(quantity),
+        reason: 'Added from quick picks',
+      },
+    };
+  }
+  return null;
+}
+
+/**
+ * The shelf record already exists, including when units are already on hand.
+ * add puts the typed quantity on top of the count.
+ * set replaces the count, so a wrong quantity can be corrected. Blank or negative is refused. Zero is allowed.
+ */
+export function inventoryQuantityChange(pick, items, quantity, mode = 'add') {
+  const stock = quickPickStock(pick, items);
+  if (!stock.item?._id) return null;
+  const set = mode === 'set';
+  const amount = set ? readSetQuantity(quantity) : readAddQuantity(quantity);
+  if (set && amount == null) return null;
+  return {
+    kind: 'stock',
+    itemId: String(stock.item._id),
+    body: {
+      type: set ? 'set' : 'add',
+      quantity: amount,
+      reason: set ? 'Corrected from quick picks' : 'Added from quick picks',
+    },
+  };
 }
 
 function samePart(pick, line) {

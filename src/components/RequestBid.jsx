@@ -146,12 +146,12 @@ export default function RequestBid() {
           </div>
           <div>
             <label className="field-label" htmlFor="bid-project">
-              Project name
+              Bid name
             </label>
             <input
               id="bid-project"
               type="text"
-              placeholder="Project Name *"
+              placeholder="Bid name *"
               value={projectName}
               onChange={(e) => setProjectName(e.target.value)}
               className="field"
@@ -163,7 +163,7 @@ export default function RequestBid() {
             </label>
             <textarea
               id="bid-description"
-              placeholder="Project Description *"
+              placeholder="Bid description *"
               value={projectDescription}
               onChange={(e) => setProjectDescription(e.target.value)}
               className="field h-24 resize-none"

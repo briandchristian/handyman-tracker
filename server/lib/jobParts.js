@@ -97,10 +97,45 @@ export function partSoldTotal(lines = []) {
   }, 0));
 }
 
+function laborOnWorkOrder(order = {}) {
+  const hours = asNonNegative(order.hoursWorked);
+  const rate = asNonNegative(order.hourlyRate);
+  const hasCostRate = !(order.laborCostRate === '' || order.laborCostRate == null);
+  const paidRaw = order.paidAmount;
+  const hasPaid = !(paidRaw === '' || paidRaw == null);
+  return {
+    hoursWorked: hours,
+    hourlyRate: rate,
+    laborPay: money(hours * rate),
+    laborHours: hours,
+    travelPay: asNonNegative(order.travelPay),
+    laborCostRate: hasCostRate ? asNonNegative(order.laborCostRate) : null,
+    laborRequired: hours > 0,
+    paidToDate: hasPaid ? asNonNegative(paidRaw) : 0,
+  };
+}
+
+function workOrderIdentity(order = {}) {
+  return {
+    _id: order._id,
+    name: order.siteName || order.workOrderNumber || 'Subcontractor',
+    jobNumber: order.workOrderNumber || '',
+    customerName: order.principal || 'Brinks',
+    status: 'Pending',
+    workflowStatus: order.status || 'assigned',
+    recordKind: 'subcontractor',
+    workType: 'service',
+    partsIncludedInBill: true,
+    paidDate: order.paidDate || null,
+    createdAt: order.completedDate || order.scheduledDate || order.createdAt || null,
+  };
+}
+
 /**
- * Brinks equipment becomes an accounting job for the parts only.
- * Labor and travel stay off the ledger. Blank sold uses the paid amount
- * as the charge, which is how reimbursable cost was billed before.
+ * A Brinks ticket becomes an accounting job for the whole amount due.
+ * Principal labor (hours × the rate on the ticket), travel, and reimbursable
+ * parts are billed. The worker's snapshotted pay rate is the labor cost.
+ * Blank sold uses the paid amount as the charge.
  */
 export function subcontractorPartsJob(order = {}) {
   const lines = (Array.isArray(order.equipmentLines) ? order.equipmentLines : [])
@@ -113,15 +148,16 @@ export function subcontractorPartsJob(order = {}) {
     const unit = hasSold ? asNonNegative(line.sold) : asNonNegative(line.cost);
     return sum + qty * unit;
   }, 0));
+  const labor = laborOnWorkOrder(order);
   return {
-    _id: order._id,
-    name: order.siteName || order.workOrderNumber || 'Subcontractor',
-    jobNumber: order.workOrderNumber || '',
-    customerName: order.principal || 'Brinks',
-    status: 'Pending',
-    workType: 'service',
-    billAmount: sold,
-    partsIncludedInBill: true,
+    ...workOrderIdentity(order),
+    ...labor,
+    materialsMissingCost: lines.some((line) => {
+      const costBlank = line.cost === '' || line.cost == null;
+      const paidBlank = line.paid === '' || line.paid == null;
+      return costBlank && paidBlank;
+    }),
+    billAmount: money(sold + labor.laborPay + labor.travelPay),
     materials: lines.map((line) => {
       const quantity = asNonNegative(line.quantity);
       const cost = asNonNegative(line.cost ?? line.paid);
@@ -133,30 +169,26 @@ export function subcontractorPartsJob(order = {}) {
         ...(billed == null ? {} : { sold: billed }),
       };
     }),
-    createdAt: order.completedDate || order.scheduledDate || order.createdAt || null,
   };
 }
 
 /**
- * Parts job when the work order has equipment. A work order with no parts
- * stays off Job Profit unless an expense was filed on it.
- * Labor and travel on the work order stay off the ledger.
+ * Parts job when the work order has equipment. Hours or travel also post
+ * the ticket when there are no parts. An expense alone still posts a
+ * zero bill so that expense has a job row.
  */
 export function subcontractorJobForAccounting(order = {}, { includeWithoutParts = false } = {}) {
   const parts = subcontractorPartsJob(order);
   if (parts) return parts;
-  if (!includeWithoutParts) return null;
+  const labor = laborOnWorkOrder(order);
+  const hasWork = labor.laborPay > 0 || labor.travelPay > 0;
+  if (!hasWork && !includeWithoutParts) return null;
   return {
-    _id: order._id,
-    name: order.siteName || order.workOrderNumber || 'Subcontractor',
-    jobNumber: order.workOrderNumber || '',
-    customerName: order.principal || 'Brinks',
-    status: 'Pending',
-    workType: 'service',
-    billAmount: 0,
-    partsIncludedInBill: true,
+    ...workOrderIdentity(order),
+    ...labor,
+    materialsMissingCost: false,
+    billAmount: money(labor.laborPay + labor.travelPay),
     materials: [],
-    createdAt: order.completedDate || order.scheduledDate || order.createdAt || null,
   };
 }
 

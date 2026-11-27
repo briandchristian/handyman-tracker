@@ -31,6 +31,12 @@ function jobLabel(record, jobs = []) {
   return formatJobLabel({ name: match.projectName || match.name, jobNumber: match.jobNumber });
 }
 
+function addedByName(record) {
+  const person = record?.createdBy || record?.userId;
+  if (!person || typeof person === 'string') return '';
+  return person.username || '';
+}
+
 function laborTypeLabel(workType) {
   return LABOR_WORK_TYPES.find((type) => type.value === workType)?.label || workType || '';
 }
@@ -51,6 +57,7 @@ export function buildPeriodLedgerRows({ expenses = [], laborEntries = [], jobs =
       amount: expenseAmount(expense),
       payee: expense.payee || '',
       notes: expense.description || '',
+      addedBy: addedByName(expense),
       job: jobLabel(expense, jobs),
     };
   });
@@ -70,6 +77,7 @@ export function buildPeriodLedgerRows({ expenses = [], laborEntries = [], jobs =
       amount: laborAmount(entry),
       payee: '',
       notes: entry.notes || '',
+      addedBy: addedByName(entry),
       job: jobLabel(entry, jobs),
     };
   });

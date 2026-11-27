@@ -81,4 +81,25 @@ describe('periodLedger', () => {
     });
     expect(rows[0]).toMatchObject({ costClass: 'direct', job: 'BRK-2002 · Lobby' });
   });
+
+  test('names who added an expense and who the time belongs to', () => {
+    const rows = buildPeriodLedgerRows({
+      expenses: [{
+        _id: 'e1',
+        amount: 18,
+        costCenterCode: 'FUEL',
+        date: '2026-11-24',
+        createdBy: { username: 'helper' },
+      }],
+      laborEntries: [{
+        _id: 't1',
+        hours: 2,
+        hourlyCost: 20,
+        workType: 'install',
+        date: '2026-11-24',
+        userId: { username: 'helper' },
+      }],
+    });
+    expect(rows.map((row) => row.addedBy)).toEqual(['helper', 'helper']);
+  });
 });

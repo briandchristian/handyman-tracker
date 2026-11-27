@@ -71,8 +71,8 @@ describe('RequestBid', () => {
     await userEvent.type(screen.getByPlaceholderText('Your Name *'), 'John Doe');
     await userEvent.type(screen.getByPlaceholderText('Email *'), 'john@example.com');
     await userEvent.type(screen.getByPlaceholderText(/Phone/), '9312797879');
-    await userEvent.type(screen.getByPlaceholderText('Project Name *'), 'Alarm install');
-    await userEvent.type(screen.getByPlaceholderText('Project Description *'), 'New build');
+    await userEvent.type(screen.getByPlaceholderText('Bid name *'), 'Alarm install');
+    await userEvent.type(screen.getByPlaceholderText('Bid description *'), 'New build');
     await userEvent.click(screen.getByRole('button', { name: /submit bid request/i }));
 
     await waitFor(() => {
@@ -109,8 +109,8 @@ describe('RequestBid', () => {
     await userEvent.type(screen.getByPlaceholderText('Your Name *'), 'John');
     await userEvent.type(screen.getByPlaceholderText('Email *'), 'bad');
     await userEvent.type(screen.getByPlaceholderText(/Phone/), '9312797879');
-    await userEvent.type(screen.getByPlaceholderText('Project Name *'), 'Alarm');
-    await userEvent.type(screen.getByPlaceholderText('Project Description *'), 'Install');
+    await userEvent.type(screen.getByPlaceholderText('Bid name *'), 'Alarm');
+    await userEvent.type(screen.getByPlaceholderText('Bid description *'), 'Install');
     await userEvent.click(screen.getByRole('button', { name: /submit bid request/i }));
 
     await waitFor(() => {

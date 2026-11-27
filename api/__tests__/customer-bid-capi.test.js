@@ -143,7 +143,10 @@ describe('POST /api/customer-bid — Meta CAPI disabled (no access token)', () =
     const Customer = mongoose.model('Customer');
     const saved = await Customer.findOne({ email: 'john@example.com' });
     expect(saved).toBeTruthy();
-    expect(saved.projects).toHaveLength(1);
+    expect(saved.projects).toHaveLength(0);
+    expect(saved.serviceJobs).toHaveLength(0);
+    expect(saved.bids).toHaveLength(1);
+    expect(saved.bids[0].name).toBe('Alarm install');
   });
 
   test('resolves the CAPI helper as disabled rather than erroring', async () => {
@@ -274,7 +277,9 @@ describe('POST /api/customer-bid — CAPI failures never break the bid', () => {
     expect(response.body.msg).toMatch(/existing account/i);
 
     const saved = await Customer.findOne({ email: 'john@example.com' });
-    expect(saved.projects).toHaveLength(1);
+    expect(saved.projects).toHaveLength(0);
+    expect(saved.serviceJobs).toHaveLength(0);
+    expect(saved.bids).toHaveLength(1);
   });
 
   test('fires the Lead event for an existing customer too', async () => {

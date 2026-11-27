@@ -14,13 +14,15 @@
  *   Amount due   $420
  *   Brinks paid  $400, variance -$20
  *   Fuel on the ticket $22
- * Accounting keeps labor and travel off job profit. The keypad sale is
- * revenue and both parts are material cost. The checking deposit is the
- * rest of the check, so the keypad is not counted a second time.
- * Revenue for the ticket is the $400 that came back.
+ * Job profit bills the ticket: labor at the principal rate, travel, and
+ * parts. The worker's pay rate on this login is $45, so labor cost is
+ * 4 × $45 = $180 and labor variance is $260 − $180 = $80. Subcontractor
+ * income is the $400 recorded on the ticket. The checking deposit is filed
+ * as Brinks and stays off that total. The $20 short stays a balance.
  */
 
 import request from 'supertest';
+import { equipmentLineTones, subcontractorFieldTones } from '../server/lib/jobFields.js';
 import {
   resetWorkflowData,
   startWorkflowApp,
@@ -71,6 +73,22 @@ describe('subcontractor ticket from assignment through the Brinks check', () => 
       status: 'assigned',
       amountDue: 0,
       variance: null,
+    });
+    expect(subcontractorFieldTones(assigned.body)).toEqual({
+      principal: 'done',
+      workOrderNumber: 'done',
+      completionNumber: 'incomplete',
+      siteName: 'done',
+      siteAddress: 'done',
+      siteCity: 'done',
+      scheduledDate: 'incomplete',
+      completedDate: 'incomplete',
+      hours: 'incomplete',
+      hourlyRate: 'done',
+      travel: 'done',
+      paidAmount: 'incomplete',
+      paidDate: 'incomplete',
+      lines: [],
     });
     const orderId = assigned.body._id;
 
@@ -129,6 +147,21 @@ describe('subcontractor ticket from assignment through the Brinks check', () => 
       amountDue: 420,
       variance: null,
     });
+    expect(subcontractorFieldTones(scheduled.body)).toMatchObject({
+      scheduledDate: 'done',
+      hours: 'done',
+      travel: 'done',
+      completionNumber: 'incomplete',
+      paidAmount: 'incomplete',
+      lines: [
+        { description: 'done', sku: 'done', quantity: 'done', cost: 'done', sold: 'done' },
+        { description: 'done', sku: 'done', quantity: 'done', cost: 'done', sold: 'done' },
+      ],
+    });
+    expect(scheduled.body.equipmentLines.map(equipmentLineTones)).toEqual([
+      { description: 'done', sku: 'done', quantity: 'done', cost: 'done', sold: 'done' },
+      { description: 'done', sku: 'done', quantity: 'done', cost: 'done', sold: 'done' },
+    ]);
 
     const stock = await request(app()).get('/api/inventory').set(auth());
     const keypad = stock.body.find((item) => item.sku === 'KP-9');
@@ -192,17 +225,18 @@ describe('subcontractor ticket from assignment through the Brinks check', () => 
     const beforeCheck = await request(app()).get('/api/accounting/summary').set(auth());
     expect(beforeCheck.body.jobs.find((job) => job.jobNumber === 'BR-4401')).toMatchObject({
       customerName: 'Brinks',
-      billed: 120,
+      billed: 420,
       materialCost: 95,
-      laborCost: 0,
+      laborCost: 180,
+      laborVariance: 80,
       directExpenseCost: 22,
-      profit: 25,
-      contribution: 3,
+      profit: 325,
+      contribution: 123,
       partsSold: 120,
     });
     expect(beforeCheck.body.period.subcontractorIncome).toBe(0);
-    expect(beforeCheck.body.period.revenue).toBe(120);
-    expect(beforeCheck.body.direct.labor).toBe(0);
+    expect(beforeCheck.body.period.revenue).toBe(420);
+    expect(beforeCheck.body.direct.labor).toBe(180);
 
     const reconciled = await request(app())
       .put(`/api/subcontractor-work-orders/${orderId}`)
@@ -235,6 +269,17 @@ describe('subcontractor ticket from assignment through the Brinks check', () => 
       variance: -20,
       reconciliationNotes: 'Short the trip fee',
     });
+    expect(subcontractorFieldTones(reconciled.body)).toMatchObject({
+      completionNumber: 'done',
+      scheduledDate: 'done',
+      completedDate: 'done',
+      hours: 'done',
+      paidAmount: 'done',
+      paidDate: 'done',
+      siteName: 'done',
+      siteAddress: 'done',
+      siteCity: 'done',
+    });
 
     const listed = await request(app())
       .get('/api/subcontractor-work-orders')
@@ -256,36 +301,39 @@ describe('subcontractor ticket from assignment through the Brinks check', () => 
       .put(`/api/accounting/checking-lines/${bankLine._id}`)
       .set(auth())
       .send({
-        categoryCode: 'INCOME',
-        subcontractorWorkOrderId: orderId,
+        categoryCode: 'BRINKS',
         note: 'Brinks payment BR-4401',
       });
     expect(filed.status).toBe(200);
     expect(filed.body).toMatchObject({
-      status: 'categorized',
+      status: 'excluded',
+      categoryCode: 'BRINKS',
       amount: 400,
-      subcontractorWorkOrderId: orderId,
     });
+    expect(filed.body.subcontractorWorkOrderId).toBeFalsy();
 
     const books = await request(app()).get('/api/accounting/summary').set(auth());
     expect(books.body.jobs.find((job) => job.jobNumber === 'BR-4401')).toMatchObject({
-      billed: 120,
+      billed: 420,
+      paid: 400,
+      balance: 20,
       materialCost: 95,
-      laborCost: 0,
+      laborCost: 180,
+      laborVariance: 80,
       directExpenseCost: 22,
-      jobCost: 117,
-      contribution: 3,
+      jobCost: 297,
+      contribution: 123,
     });
     expect(books.body.period).toMatchObject({
-      subcontractorIncome: 280,
-      revenue: 400,
-      contribution: 283,
+      subcontractorIncome: 400,
+      revenue: 420,
+      contribution: 123,
     });
     expect(books.body.direct).toMatchObject({
       materials: 95,
-      labor: 0,
+      labor: 180,
       expenses: 22,
-      total: 117,
+      total: 297,
     });
     expect(books.body.ar.balance).toBe(0);
   });

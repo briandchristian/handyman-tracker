@@ -2277,7 +2277,6 @@ describe('ProjectDetails Component', () => {
       expect(screen.getByText('Job expenses')).toBeInTheDocument();
 
       await userEvent.type(screen.getByLabelText('Hours'), '2');
-      await userEvent.type(screen.getByLabelText(/your cost per hour/i), '50');
       await userEvent.click(screen.getByRole('button', { name: 'Add hours' }));
 
       await waitFor(() => {
@@ -2285,7 +2284,6 @@ describe('ProjectDetails Component', () => {
           expect.stringContaining('/api/labor-entries'),
           expect.objectContaining({
             hours: 2,
-            hourlyCost: 50,
             workType: 'install',
             customerId: 'cust123',
             projectId: 'proj456',
@@ -2293,6 +2291,8 @@ describe('ProjectDetails Component', () => {
           expect.any(Object)
         );
       });
+      const laborPost = axios.post.mock.calls.find((call) => String(call[0]).includes('/api/labor-entries'));
+      expect(laborPost[1].hourlyCost).toBeUndefined();
     });
 
     test('posts a direct job expense', async () => {
@@ -2319,21 +2319,14 @@ describe('ProjectDetails Component', () => {
       });
     });
 
-    test('explains hourly cost is internal, not the customer labor rate', async () => {
+    test('explains pay rate and the customer labor rate are different', async () => {
       axios.get.mockResolvedValue({ data: mockCustomer });
       await renderWithRouter();
 
-      expect(await screen.findByLabelText(/your cost per hour \(not the customer labor rate\)/i)).toBeInTheDocument();
-      expect(screen.getByTestId('job-hours-hourly-cost-help')).toHaveTextContent(
-        /billed labor is already on bill amount/i
-      );
-      expect(screen.getByTestId('job-hours-hourly-cost-help')).toHaveTextContent(
-        /internal cost for contribution/i
-      );
-      expect(screen.getByLabelText(/your cost per hour/i)).toHaveAttribute(
-        'placeholder',
-        expect.stringMatching(/staff rate/i)
-      );
+      expect(await screen.findByLabelText('Customer labor rate')).toBeInTheDocument();
+      expect(screen.getByTestId('job-hours-hourly-cost-help')).toHaveTextContent(/pay rate/i);
+      expect(screen.getByTestId('job-hours-hourly-cost-help')).toHaveTextContent(/customer labor rate/i);
+      expect(screen.getByTestId('job-hours-hourly-cost-help')).toHaveTextContent(/warranty is not billed/i);
     });
 
     test('edits a job expense and reloads the list', async () => {
@@ -2445,20 +2438,19 @@ describe('ProjectDetails Component', () => {
       const hoursInput = screen.getByLabelText(/edit hours/i);
       await userEvent.clear(hoursInput);
       await userEvent.type(hoursInput, '3.5');
-      const costInput = screen.getByLabelText(/edit .*cost per hour/i);
-      await userEvent.clear(costInput);
-      await userEvent.type(costInput, '40');
       await userEvent.click(screen.getByRole('button', { name: /^save$/i }));
 
       await waitFor(() => {
         expect(axios.put).toHaveBeenCalledWith(
           expect.stringContaining('/api/labor-entries/lab1'),
-          expect.objectContaining({ hours: 3.5, hourlyCost: 40 }),
+          expect.objectContaining({ hours: 3.5 }),
           expect.any(Object)
         );
       });
+      const laborPut = axios.put.mock.calls.find((call) => String(call[0]).includes('/api/labor-entries/lab1'));
+      expect(laborPut[1].hourlyCost).toBeUndefined();
       expect(await screen.findByText(/3\.5 hrs/)).toBeInTheDocument();
-      expect(screen.getByText(/\$40\.00\/hr/)).toBeInTheDocument();
+      expect(screen.getByText(/\$50\.00\/hr/)).toBeInTheDocument();
     });
 
     test('confirms and deletes job hours then reloads the list', async () => {
@@ -2494,6 +2486,34 @@ describe('ProjectDetails Component', () => {
         );
       });
       expect(await screen.findByText(/no hours logged yet/i)).toBeInTheDocument();
+    });
+
+    test('hides hour and expense revisions from staff', async () => {
+      localStorage.setItem('userRole', 'staff');
+      axios.get.mockImplementation((url) => {
+        const path = String(url);
+        if (path.includes('/expenses')) {
+          return Promise.resolve({
+            data: [{ _id: 'exp1', amount: 35, costCenterCode: 'FUEL', payee: 'Shell', date: '2026-09-11' }],
+          });
+        }
+        if (path.includes('/labor-entries')) {
+          return Promise.resolve({
+            data: [{ _id: 'lab1', hours: 2, hourlyCost: 35, workType: 'install', date: '2026-09-12' }],
+          });
+        }
+        return Promise.resolve({ data: mockCustomer });
+      });
+
+      await renderWithRouter();
+
+      expect(await screen.findByText(/2 hrs/)).toBeInTheDocument();
+      expect(screen.queryByTestId('edit-job-labor-lab1')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('delete-job-labor-lab1')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('edit-job-expense-exp1')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('delete-job-expense-exp1')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Add hours' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Add expense' })).toBeInTheDocument();
     });
   });
 });

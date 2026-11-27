@@ -67,11 +67,11 @@ export function bidLinesTotal(lines = []) {
   return money((Array.isArray(lines) ? lines : []).reduce((sum, line) => sum + bidLineAmount(line), 0));
 }
 
-/** Priced lines set the quote. A bid with none keeps the amount already stored. */
+/** A typed quoted amount is the quote. With none, the line total is the quote. */
 export function quotedAmountForBid(bid = {}) {
-  const total = bidLinesTotal(bid?.lines);
-  if (total > 0) return total;
-  return money(nonNegative(bid?.quotedAmount));
+  const raw = bid?.quotedAmount;
+  if (raw !== '' && raw != null) return money(nonNegative(raw));
+  return bidLinesTotal(bid?.lines);
 }
 
 function printLines(lines = []) {
@@ -89,8 +89,8 @@ function issuedDate(value) {
 
 /**
  * Customer quote. The quote number already on the bid is the number that prints.
- * The bid amount is the sum of each line, quantity times its estimate.
- * A bid with no priced lines keeps its stored quoted amount.
+ * The bid amount is the quoted amount on the bid.
+ * A bid with no quoted amount uses the sum of each line, quantity times its estimate.
  */
 export function buildCustomerBidDocument({
   customer = {},

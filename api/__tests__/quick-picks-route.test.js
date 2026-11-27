@@ -172,4 +172,55 @@ describe('quick pick routes', () => {
     expect(res.status).toBe(400);
     expect(res.body.msg).toMatch(/description or SKU/i);
   });
+
+  test('adjusts one saved part by id so every page reads the new values', async () => {
+    const contact = await request(app)
+      .post('/api/quick-picks')
+      .set(auth())
+      .send({ description: 'Door contact', sku: 'DC-1', price: 32.5, paid: 13.92 });
+    const relay = await request(app)
+      .post('/api/quick-picks')
+      .set(auth())
+      .send({ description: 'Relay', sku: 'RL-1', price: 8, paid: 3 });
+    expect(contact.status).toBe(201);
+
+    const adjusted = await request(app)
+      .put(`/api/quick-picks/${contact.body._id}`)
+      .set(auth())
+      .send({ description: 'Recessed contact', sku: 'DC-2', price: 36, paid: 14 });
+    expect(adjusted.status).toBe(200);
+    expect(adjusted.body).toEqual(expect.objectContaining({
+      _id: contact.body._id,
+      description: 'Recessed contact',
+      sku: 'DC-2',
+      price: 36,
+      paid: 14,
+    }));
+
+    const listed = await request(app).get('/api/quick-picks').set(auth());
+    expect(listed.body.quickPicks).toEqual(expect.arrayContaining([
+      expect.objectContaining({ _id: contact.body._id, sku: 'DC-2', price: 36, paid: 14 }),
+      expect.objectContaining({ _id: relay.body._id, sku: 'RL-1' }),
+    ]));
+    expect(listed.body.quickPicks).toHaveLength(2);
+
+    const clash = await request(app)
+      .put(`/api/quick-picks/${relay.body._id}`)
+      .set(auth())
+      .send({ description: 'Other relay', sku: 'dc-2', price: 9, paid: 4 });
+    expect(clash.status).toBe(400);
+    expect(clash.body.msg).toMatch(/another quick pick/i);
+
+    const missing = await request(app)
+      .put('/api/quick-picks/507f1f77bcf86cd799439011')
+      .set(auth())
+      .send({ description: 'Gone', sku: 'NO-1', price: 1, paid: 1 });
+    expect(missing.status).toBe(404);
+
+    const blank = await request(app)
+      .put(`/api/quick-picks/${contact.body._id}`)
+      .set(auth())
+      .send({ description: ' ', sku: ' ', price: 1 });
+    expect(blank.status).toBe(400);
+  });
 });

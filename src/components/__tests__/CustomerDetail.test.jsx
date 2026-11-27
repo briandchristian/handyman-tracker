@@ -651,7 +651,10 @@ describe('CustomerDetail', () => {
     expect(contactActions.className).toMatch(/flex-col/);
     expect(contactActions.className).toMatch(/\[&_button\]:w-full/);
     expect(within(contactRow).getByRole('button', { name: 'Add Contact to the line' })).toHaveTextContent('Add to line');
+    expect(within(contactRow).queryByRole('button', { name: 'Add to inventory' })).not.toBeInTheDocument();
     expect(within(contactRow).getByRole('button', { name: 'Remove quick pick' })).toBeInTheDocument();
+    const relayRow = within(picks).getByText('Out of stock').closest('li');
+    expect(within(relayRow).getByRole('button', { name: 'Add to inventory' })).toBeInTheDocument();
 
     await userEvent.click(within(picks).getByRole('button', { name: 'Add Contact to the line' }));
     expect(screen.getByLabelText('Inventory')).toHaveValue('draw');
@@ -800,7 +803,7 @@ describe('CustomerDetail', () => {
     expect(bid).toHaveTextContent('4');
     expect(bid).toHaveTextContent('$1,800.00');
     expect(bid).toHaveTextContent('$7,200.00');
-    expect(bid).not.toHaveTextContent('$9,100.00');
+    expect(bid).toHaveTextContent('$9,100.00');
     expect(bid).not.toHaveTextContent('Amount due');
 
     await userEvent.click(within(bid).getByRole('checkbox', { name: /include monitoring agreement/i }));
@@ -817,7 +820,7 @@ describe('CustomerDetail', () => {
     expect(printed).toContain('Project: Cameras and access');
     expect(printed).toContain('Description: Four outdoor cameras');
     expect(printed).toContain('Quoted camera');
-    expect(printed).toContain('Bid Amount: $7200.00');
+    expect(printed).toContain('Bid Amount: $9100.00');
     expect(printed).toContain("What's Included:");
     expect(printed.some((line) => String(line).includes('1800'))).toBe(false);
     expect(axios.post).not.toHaveBeenCalled();
@@ -1065,6 +1068,94 @@ describe('CustomerDetail', () => {
     });
   });
 
+  test('keeps a quoted amount typed over the line total', async () => {
+    axios.post.mockResolvedValue({ data: { _id: 'b2' } });
+    await renderPage();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Add bid' }));
+    const form = screen.getByRole('form', { name: 'Bid' });
+    await userEvent.type(within(form).getByLabelText('Bid line description'), 'Camera');
+    await userEvent.type(within(form).getByLabelText('Bid quantity'), '4');
+    await userEvent.type(within(form).getByLabelText('Estimate'), '1800');
+    const quoted = within(form).getByLabelText('Quoted amount');
+    expect(quoted).toHaveValue(7200);
+
+    await userEvent.clear(quoted);
+    await userEvent.type(quoted, '8000');
+    expect(quoted).toHaveValue(8000);
+
+    await userEvent.click(within(form).getByRole('button', { name: 'Add bid line' }));
+    expect(quoted).toHaveValue(8000);
+
+    await userEvent.type(within(form).getByLabelText('Bid name'), 'Cameras');
+    await userEvent.click(within(form).getByRole('button', { name: 'Save bid' }));
+
+    await waitFor(() => {
+      expect(axios.post).toHaveBeenCalledWith(
+        expect.stringContaining('/api/customers/c1/bids'),
+        expect.objectContaining({
+          name: 'Cameras',
+          quotedAmount: '8000',
+        }),
+        expect.any(Object)
+      );
+    });
+  });
+
+  test('prices estimated hours at the company hourly rate into the quoted amount', async () => {
+    axios.get.mockImplementation((url) => {
+      if (String(url).includes('/api/settings/company-labor')) {
+        return Promise.resolve({ data: { customerLaborRate: 120 } });
+      }
+      return Promise.resolve({ data: customer });
+    });
+    axios.post.mockResolvedValue({ data: { _id: 'b2' } });
+    await renderPage();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Add bid' }));
+    const form = screen.getByRole('form', { name: 'Bid' });
+    await waitFor(() => {
+      expect(within(form).getByLabelText('Hourly rate')).toHaveValue(120);
+    });
+
+    await userEvent.type(within(form).getByLabelText('Bid line description'), 'Keypad');
+    await userEvent.type(within(form).getByLabelText('Bid quantity'), '1');
+    await userEvent.type(within(form).getByLabelText('Estimate'), '85');
+    expect(within(form).getByLabelText('Quoted amount')).toHaveValue(85);
+
+    await userEvent.clear(within(form).getByLabelText('Estimated hours'));
+    await userEvent.type(within(form).getByLabelText('Estimated hours'), '3.5');
+    expect(within(form).getByLabelText('Quoted amount')).toHaveValue(505);
+    expect(form).toHaveTextContent('Labor $420.00');
+
+    await userEvent.clear(within(form).getByLabelText('Estimated hours'));
+    await userEvent.type(within(form).getByLabelText('Estimated hours'), '2');
+    expect(within(form).getByLabelText('Quoted amount')).toHaveValue(325);
+
+    const quoted = within(form).getByLabelText('Quoted amount');
+    await userEvent.clear(quoted);
+    await userEvent.type(quoted, '400');
+    await userEvent.clear(within(form).getByLabelText('Estimated hours'));
+    await userEvent.type(within(form).getByLabelText('Estimated hours'), '4');
+    expect(quoted).toHaveValue(400);
+
+    await userEvent.type(within(form).getByLabelText('Bid name'), 'Panel');
+    await userEvent.click(within(form).getByRole('button', { name: 'Save bid' }));
+
+    await waitFor(() => {
+      expect(axios.post).toHaveBeenCalledWith(
+        expect.stringContaining('/api/customers/c1/bids'),
+        expect.objectContaining({
+          name: 'Panel',
+          quotedAmount: '400',
+          estimatedHours: '4',
+          hourlyRate: 120,
+        }),
+        expect.any(Object)
+      );
+    });
+  });
+
   test('adds a bid without creating a job', async () => {
     axios.post.mockResolvedValue({ data: { _id: 'b2' } });
     await renderPage();
@@ -1301,9 +1392,140 @@ describe('CustomerDetail', () => {
     await userEvent.type(screen.getByLabelText('Job name'), 'Cameras');
     await userEvent.click(screen.getByRole('link', { name: 'Back to John Doe' }));
 
+    const unsaved = await screen.findByTestId('unsaved-job-new');
+    expect(unsaved).toHaveTextContent('Unsaved: Cameras');
+    expect(unsaved).toHaveTextContent('not in the list below');
     const ticket = await screen.findByTestId('job-ticket-j1');
     await userEvent.click(within(ticket).getByRole('button', { name: 'Edit' }));
-    expect(global.confirm).toHaveBeenCalledWith('Cameras has unsaved changes. Open this job anyway?');
+    expect(global.confirm).toHaveBeenCalledWith('Cameras has unsaved changes and is not in the saved jobs. Open this job anyway?');
+  });
+
+  test('canceling a new job drops it so another job can be edited', async () => {
+    await renderPage();
+    await userEvent.click(screen.getByRole('button', { name: 'New job' }));
+    await userEvent.type(screen.getByLabelText('Job name'), 'Security System for house');
+    await userEvent.click(screen.getByRole('button', { name: 'Discard' }));
+
+    expect(await screen.findByRole('heading', { name: 'John Doe' })).toBeInTheDocument();
+    expect(screen.queryByText(/Security System for house/)).not.toBeInTheDocument();
+    expect(loadJobDraft('c1', 'new')).toBeNull();
+    global.confirm.mockClear();
+    await userEvent.click(within(screen.getByTestId('job-ticket-j1')).getByRole('button', { name: 'Edit' }));
+    expect(global.confirm).not.toHaveBeenCalled();
+  });
+
+  test('marks a missing job cost and date in light pink', async () => {
+    axios.get.mockResolvedValue({
+      data: {
+        ...customer,
+        serviceJobs: [{
+          ...customer.serviceJobs[0],
+          status: 'invoiced',
+          hourlyRate: '',
+          completedDate: '',
+          chargeLines: [{ description: 'Camera', sku: 'CAM-1', quantity: 1, price: 50, paid: '' }],
+        }],
+      },
+    });
+    await renderPage();
+    await userEvent.click(within(screen.getByTestId('job-ticket-j1')).getByRole('button', { name: 'Edit' }));
+
+    const form = screen.getByRole('form', { name: 'Job ticket' });
+    expect(within(form).getByLabelText('Tax rate (%)')).toHaveClass('bg-red-100');
+    expect(within(form).getByLabelText('Customer labor rate')).toHaveClass('bg-red-100');
+    expect(within(form).getByLabelText('Completed date')).toHaveClass('bg-red-100');
+    expect(within(form).getByLabelText('Billable hours')).toHaveClass('bg-red-100');
+    expect(screen.getByTestId('job-time-status')).toHaveClass('bg-red-100');
+    expect(screen.getByTestId('job-time-status')).toHaveTextContent('Add the hours for this job');
+    expect(screen.getByTestId('job-line-0')).toHaveClass('bg-yellow-100');
+    await userEvent.click(within(form).getByRole('button', { name: 'Edit line' }));
+    expect(within(form).getByLabelText('Line paid')).toHaveClass('bg-yellow-100');
+    expect(within(form).getByLabelText('SKU')).toHaveClass('bg-emerald-200');
+    expect(within(form).getByLabelText('Price')).toHaveClass('bg-emerald-200');
+    expect(within(form).getByLabelText('Job name')).toHaveClass('bg-emerald-200');
+  });
+
+  test('a new job copies the saved site and colors a field that is still blank', async () => {
+    axios.get.mockResolvedValue({
+      data: {
+        ...customer,
+        serviceJobs: [{
+          ...customer.serviceJobs[0],
+          siteName: 'Maple Ridge',
+          siteAddress: '400 Clubhouse Lane',
+          siteCity: '',
+        }],
+      },
+    });
+    await renderPage();
+    await userEvent.click(screen.getByRole('button', { name: 'New job' }));
+
+    const form = screen.getByRole('form', { name: 'Job ticket' });
+    expect(within(form).getByLabelText('Site name')).toHaveValue('Maple Ridge');
+    expect(within(form).getByLabelText('Site address')).toHaveValue('400 Clubhouse Lane');
+    expect(within(form).getByLabelText('Site name')).toHaveClass('bg-emerald-200');
+    expect(within(form).getByLabelText('City')).toHaveValue('');
+    expect(within(form).getByLabelText('City')).toHaveClass('bg-yellow-100');
+  });
+
+  test('a new job for one of several sites uses the site that is chosen', async () => {
+    axios.get.mockResolvedValue({
+      data: {
+        ...customer,
+        serviceJobs: [
+          { ...customer.serviceJobs[0], _id: 'j1', siteName: 'Maple Ridge', siteAddress: '400 Clubhouse Lane', siteCity: 'Franklin' },
+          { ...customer.serviceJobs[0], _id: 'j2', name: 'Cameras', siteName: 'Downtown', siteAddress: '1 Main', siteCity: 'Nashville' },
+        ],
+      },
+    });
+    await renderPage();
+    await userEvent.click(screen.getByRole('button', { name: 'New job' }));
+
+    const form = screen.getByRole('form', { name: 'Job ticket' });
+    expect(within(form).getByLabelText('Site name')).toHaveValue('');
+    expect(within(form).getByLabelText('Site name')).toHaveClass('bg-yellow-100');
+    await userEvent.selectOptions(within(form).getByLabelText('Saved site'), 'Downtown · 1 Main · Nashville');
+    expect(within(form).getByLabelText('Site name')).toHaveValue('Downtown');
+    expect(within(form).getByLabelText('Site address')).toHaveValue('1 Main');
+    expect(within(form).getByLabelText('City')).toHaveValue('Nashville');
+    expect(within(form).getByLabelText('City')).toHaveClass('bg-emerald-200');
+  });
+
+  test('hours that are not completed yet are yellow', async () => {
+    axios.get.mockImplementation((url) => {
+      if (String(url).includes('labor-entries')) return Promise.resolve({ data: [] });
+      return Promise.resolve({
+        data: {
+          ...customer,
+          serviceJobs: [{ ...customer.serviceJobs[0], status: 'scheduled', hourlyRate: 60, scheduledDate: '2026-11-20' }],
+        },
+      });
+    });
+    await renderPage();
+    await userEvent.click(within(screen.getByTestId('job-ticket-j1')).getByRole('button', { name: 'Edit' }));
+    expect(screen.getByTestId('job-time-status')).toHaveClass('bg-yellow-100');
+    expect(screen.getByTestId('job-time-status')).toHaveTextContent('Hours are not completed');
+    expect(within(screen.getByRole('form', { name: 'Job ticket' })).getByLabelText('Completed date')).toHaveClass('bg-yellow-100');
+  });
+
+  test('saving the job does not ask again for hours that were already added', async () => {
+    axios.put.mockResolvedValue({ data: { _id: 'j1' } });
+    await renderPage();
+    await userEvent.click(within(screen.getByTestId('job-ticket-j1')).getByRole('button', { name: 'Edit' }));
+
+    const form = screen.getByRole('form', { name: 'Job ticket' });
+    expect(within(form).getByLabelText('Date')).not.toBeRequired();
+    expect(within(form).getByLabelText('Hours')).not.toBeRequired();
+    expect(form.checkValidity()).toBe(true);
+
+    await userEvent.click(within(form).getByRole('button', { name: 'Add hours' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/date and hours/i);
+    expect(axios.post).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Save job' }));
+    await waitFor(() => {
+      expect(axios.put).toHaveBeenCalled();
+    });
   });
 
   test('stays on the job after save and drops the unsaved copy', async () => {

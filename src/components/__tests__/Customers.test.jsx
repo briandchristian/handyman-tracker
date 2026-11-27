@@ -3,7 +3,7 @@
  * Testing: Customer CRUD, Project management, Search/Filter, Navigation
  */
 
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { BrowserRouter } from 'react-router-dom';
 import axios from 'axios';
@@ -39,6 +39,7 @@ describe('Customers Component', () => {
       email: 'john@example.com',
       phone: '555-1234',
       address: '123 Main St',
+      createdAt: '2024-01-01T00:00:00.000Z',
       projects: [
         { _id: 'p1', name: 'Kitchen Remodel', status: 'Pending' }
       ]
@@ -49,6 +50,7 @@ describe('Customers Component', () => {
       email: 'jane@example.com',
       phone: '555-5678',
       address: '456 Oak Ave',
+      createdAt: '2025-06-01T00:00:00.000Z',
       projects: []
     }
   ];
@@ -271,10 +273,10 @@ describe('Customers Component', () => {
         expect(screen.getAllByText('John Doe')[0]).toBeInTheDocument();
       });
 
-      const deleteButtons = screen.getAllByText('Delete');
+      const johnCard = screen.getByRole('link', { name: 'John Doe' }).closest('article');
       axios.get.mockResolvedValueOnce({ data: [mockCustomers[1]] });
-      
-      await userEvent.click(deleteButtons[0]);
+
+      await userEvent.click(within(johnCard).getByRole('button', { name: 'Delete' }));
 
       expect(global.confirm).toHaveBeenCalledWith('Remove John Doe?');
       await waitFor(() => {
@@ -295,7 +297,8 @@ describe('Customers Component', () => {
         expect(screen.getAllByText('John Doe')[0]).toBeInTheDocument();
       });
 
-      await userEvent.click(screen.getAllByText('Delete')[0]);
+      const johnCard = screen.getByRole('link', { name: 'John Doe' }).closest('article');
+      await userEvent.click(within(johnCard).getByRole('button', { name: 'Delete' }));
 
       expect(global.confirm).toHaveBeenCalledWith('Remove John Doe?');
       expect(axios.delete).not.toHaveBeenCalled();
@@ -317,7 +320,7 @@ describe('Customers Component', () => {
         expect(screen.getAllByText('John Doe')[0]).toBeInTheDocument();
       });
 
-      await userEvent.click(screen.getAllByText('Delete')[0]);
+      await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
 
       expect(global.confirm).toHaveBeenCalledWith(
         'This customer has a job with materials, a bid worksheet, payments, or a bid amount. Remove John Doe anyway?'
@@ -353,6 +356,28 @@ describe('Customers Component', () => {
       expect(screen.queryByText('John Doe')).not.toBeInTheDocument();
       expect(screen.getAllByText('Jane Smith').length).toBeGreaterThan(0);
     });
+
+    test('lists newest customers first and flips to oldest first', async () => {
+      axios.get.mockResolvedValue({ data: mockCustomers });
+      renderWithRouter(<Customers />);
+
+      await waitFor(() => {
+        expect(screen.getByRole('button', { name: 'Newest first' })).toBeInTheDocument();
+        expect(screen.getAllByText('Jane Smith').length).toBeGreaterThan(0);
+      });
+
+      const directory = screen.getByLabelText('Customer directory');
+      const names = () => within(directory).getAllByRole('heading', { level: 3 }).map((node) => node.textContent);
+      expect(names()).toEqual(['Jane Smith', 'John Doe']);
+
+      await userEvent.click(screen.getByRole('button', { name: 'Newest first' }));
+      expect(screen.getByRole('button', { name: 'Oldest first' })).toBeInTheDocument();
+      expect(names()).toEqual(['John Doe', 'Jane Smith']);
+
+      await userEvent.click(screen.getByRole('button', { name: 'Oldest first' }));
+      expect(screen.getByRole('button', { name: 'Newest first' })).toBeInTheDocument();
+      expect(names()).toEqual(['Jane Smith', 'John Doe']);
+    });
   });
 
   describe('Phone Number Formatting', () => {
@@ -375,8 +400,12 @@ describe('Customers Component', () => {
       renderWithRouter(<Customers />);
 
       await waitFor(() => {
-        expect(screen.getAllByRole('link', { name: 'Open' })[0]).toHaveAttribute('href', '/customers/1');
+        expect(screen.getByRole('link', { name: 'John Doe' })).toBeInTheDocument();
       });
+      expect(
+        within(screen.getByRole('link', { name: 'John Doe' }).closest('article'))
+          .getByRole('link', { name: 'Open' }),
+      ).toHaveAttribute('href', '/customers/1');
       expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
     });
   });
@@ -391,7 +420,10 @@ describe('Customers Component', () => {
         expect(screen.getAllByText('John Doe')[0]).toBeInTheDocument();
       });
 
-      expect(screen.getAllByRole('link', { name: 'Open' })[0]).toHaveAttribute('href', '/customers/1');
+      expect(
+        within(screen.getByRole('link', { name: 'John Doe' }).closest('article'))
+          .getByRole('link', { name: 'Open' }),
+      ).toHaveAttribute('href', '/customers/1');
       expect(screen.queryByRole('link', { name: 'Kitchen Remodel' })).not.toBeInTheDocument();
     });
 
