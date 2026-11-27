@@ -1172,8 +1172,10 @@ async function syncPricedJob(customerId, projectId) {
   const entries = await LaborEntry.find({ customerId: customer._id, projectId }).lean();
   const serviceJob = customer.serviceJobs.id(projectId);
   if (serviceJob) {
-    if (!entries.length) return;
-    const labor = serviceJobLabor(serviceJob, entries);
+    // After a time-log change, billable hours follow the log (0 when the log is empty).
+    const labor = entries.length
+      ? serviceJobLabor(serviceJob, entries)
+      : { hoursWorked: 0, laborPay: 0 };
     const totals = computeServiceJobTotals({
       hoursWorked: labor.hoursWorked,
       hourlyRate: serviceJob.hourlyRate,
@@ -4925,7 +4927,7 @@ app.post('/api/labor-entries', authMiddleware, staffMiddleware, async (req, res)
   }
 });
 
-app.put('/api/labor-entries/:id', authMiddleware, adminMiddleware, async (req, res) => {
+app.put('/api/labor-entries/:id', authMiddleware, staffMiddleware, async (req, res) => {
   try {
     const entry = await LaborEntry.findById(req.params.id);
     if (!entry) return res.status(404).json({ msg: 'Labor entry not found' });
@@ -4973,7 +4975,7 @@ app.put('/api/labor-entries/:id', authMiddleware, adminMiddleware, async (req, r
   }
 });
 
-app.delete('/api/labor-entries/:id', authMiddleware, adminMiddleware, async (req, res) => {
+app.delete('/api/labor-entries/:id', authMiddleware, staffMiddleware, async (req, res) => {
   try {
     const entry = await LaborEntry.findByIdAndDelete(req.params.id);
     if (!entry) return res.status(404).json({ msg: 'Labor entry not found' });

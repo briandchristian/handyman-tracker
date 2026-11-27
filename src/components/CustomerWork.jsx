@@ -32,6 +32,8 @@
  * A partial receipt is a deposit. The job stays open until the balance is received.
  * While the job is scheduled, accounting counts part prices only. A payment counts the full bill.
  * Tax is a percent on taxable lines. Hours and travel are not taxed.
+ * Billable hours can be typed on the job, or come from the time log.
+ * A wrong time-log row can be removed so the hours can be entered again.
  * The same panel is at the top of the job page and scrolls with the form.
  * A sticky bar names the job. Save, Back, Cancel, and Discard sit at the bottom of the form on a phone and a PC.
  * The customer page stays the list. New job and Edit open that one ticket.
@@ -525,6 +527,15 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
     return () => { cancelled = true; };
   }, [bidEditor, customer?._id]);
 
+  const reloadJobTime = async () => {
+    if (!editingJobId) return;
+    const res = await axios.get(
+      `${API_BASE_URL}/api/labor-entries?customerId=${customer._id}&projectId=${editingJobId}`,
+      auth,
+    );
+    setJobTime(Array.isArray(res.data) ? res.data : []);
+  };
+
   const saveJobTime = async () => {
     if (!editingJobId) return;
     const hours = Number(timeForm.hours);
@@ -542,14 +553,23 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
         projectId: editingJobId,
       }, auth);
       setTimeForm((prev) => ({ ...prev, hours: '' }));
-      const res = await axios.get(
-        `${API_BASE_URL}/api/labor-entries?customerId=${customer._id}&projectId=${editingJobId}`,
-        auth,
-      );
-      setJobTime(Array.isArray(res.data) ? res.data : []);
+      await reloadJobTime();
       await onSaved();
     } catch (err) {
       setTimeError(err.response?.data?.msg || 'Failed to save hours');
+    }
+  };
+
+  const removeJobTime = async (entry) => {
+    if (!entry?._id) return;
+    if (!window.confirm('Remove these hours from the time log?')) return;
+    setTimeError('');
+    try {
+      await axios.delete(`${API_BASE_URL}/api/labor-entries/${entry._id}`, auth);
+      await reloadJobTime();
+      await onSaved();
+    } catch (err) {
+      setTimeError(err.response?.data?.msg || 'Failed to remove hours');
     }
   };
 
@@ -1445,7 +1465,15 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
             </div>
             <div className="grid gap-3 md:grid-cols-3">
               <JobField label="Billable hours" htmlFor="job-hours">
-                <input id="job-hours" type="text" readOnly value={jobForm.hoursWorked === '' ? '0' : jobForm.hoursWorked} className={withFieldTone(fieldTones.time)} />
+                <input
+                  id="job-hours"
+                  type="number"
+                  min="0"
+                  step="0.25"
+                  value={jobForm.hoursWorked === '' || jobForm.hoursWorked == null ? '' : jobForm.hoursWorked}
+                  onChange={(event) => updateJob('hoursWorked', event.target.value)}
+                  className={withFieldTone(fieldTones.time)}
+                />
               </JobField>
               <JobField label="Customer labor rate" htmlFor="job-rate">
                 <input id="job-rate" type="number" min="0" step="0.01" value={jobForm.hourlyRate} onChange={(event) => updateJob('hourlyRate', event.target.value)} className={withFieldTone(fieldTones.laborRate)} />
@@ -1454,7 +1482,11 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
                 <input id="job-travel" type="number" min="0" step="0.01" value={jobForm.travelPay} onChange={(event) => updateJob('travelPay', event.target.value)} className={withFieldTone(fieldTones.travel)} />
               </JobField>
             </div>
-            <p className="text-sm text-slate-600">Billable hours come from the time log. Warranty hours cost the company and are not billed. Travel stays a flat amount. Red is missing. Yellow is not completed. Green is filled in and done.</p>
+            <p className="text-sm text-slate-600">
+              Billable hours can be typed here and saved with the job, or added in the time log below.
+              A wrong log row can be removed. Warranty hours cost the company and are not billed.
+              Travel stays a flat amount. Red is missing. Yellow is not completed. Green is filled in and done.
+            </p>
             {editingJobId ? (
               <div className="space-y-3">
                 <p className="text-sm font-medium text-slate-800">Time on this job</p>
@@ -1463,12 +1495,21 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
                   {fieldTones.time === 'done' ? 'Hours are logged.' : hoursWorkflowMessage(fieldTones.time)}
                 </p>
                 {jobTime.length === 0 ? null : (
-                  <ul className="space-y-1 text-sm text-slate-800">
+                  <ul className="space-y-2 text-sm text-slate-800">
                     {jobTime.map((entry) => (
-                      <li key={entry._id}>
-                        {entry.hours} hrs · {LABOR_WORK_TYPES.find((type) => type.value === entry.workType)?.label || entry.workType}
-                        {entry.userId?.username ? ` · ${entry.userId.username}` : ''}
-                        {entry.hourlyCost == null ? '' : ` · $${Number(entry.hourlyCost).toFixed(2)}/hr`}
+                      <li key={entry._id} className="flex flex-wrap items-center justify-between gap-2">
+                        <span>
+                          {entry.hours} hrs · {LABOR_WORK_TYPES.find((type) => type.value === entry.workType)?.label || entry.workType}
+                          {entry.userId?.username ? ` · ${entry.userId.username}` : ''}
+                          {entry.hourlyCost == null ? '' : ` · $${Number(entry.hourlyCost).toFixed(2)}/hr`}
+                        </span>
+                        <button
+                          type="button"
+                          className="btn-row btn-row-danger text-sm"
+                          onClick={() => removeJobTime(entry)}
+                        >
+                          Remove hours
+                        </button>
                       </li>
                     ))}
                   </ul>

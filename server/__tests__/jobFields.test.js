@@ -173,6 +173,27 @@ describe('job fields that need attention', () => {
       price: 50,
       paid: 0,
     }, 'paid')).toBe('done');
+    expect(lineFieldTone({
+      description: 'Camera',
+      sku: 'CAM-1',
+      quantity: 1,
+      price: 0,
+      paid: 20,
+    }, 'price')).toBe('incomplete');
+    expect(lineCardTone({
+      description: 'Camera',
+      sku: 'CAM-1',
+      quantity: 1,
+      price: 0,
+      paid: 20,
+    })).toBe('incomplete');
+    expect(lineNeedsAttention({
+      description: 'Camera',
+      sku: 'CAM-1',
+      quantity: 1,
+      price: 0,
+      paid: 20,
+    }).price).toBe(true);
     expect(lineNeedsAttention({
       description: 'Camera',
       sku: 'CAM-1',

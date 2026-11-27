@@ -4,8 +4,9 @@
  * Green means the value is filled in and that step is done.
  * An unused blank line is left alone. A started line stays yellow until
  * description, quantity, price, SKU, and line paid are filled, then green.
- * Line paid is yellow when blank and green when entered. A supplier is yellow
- * when the line is being purchased and none is chosen.
+ * Price is yellow when blank or zero. A positive price is green.
+ * Line paid is yellow when blank and green when entered (including zero).
+ * A supplier is yellow when the line is being purchased and none is chosen.
  * A scheduled job needs a date. A completed, invoiced, or paid job needs a
  * completed date. Invoiced and paid need the amount received. Paid needs the
  * paid date. A customer labor rate is missing once the job has a name or a line.
@@ -111,10 +112,11 @@ function linePertinentGaps(line = {}) {
   }
   const buying = line.inventoryDisposition === 'stock' || line.inventoryDisposition === 'used';
   const quantity = Number(line.quantity);
+  const price = Number(line.price);
   return {
     description: blank(line.description),
     quantity: blank(line.quantity) || !Number.isFinite(quantity) || quantity <= 0,
-    price: blank(line.price),
+    price: blank(line.price) || !Number.isFinite(price) || price <= 0,
     paid: blank(line.paid),
     sku: blank(line.sku),
     supplier: buying && blank(line.supplierId),
@@ -143,8 +145,9 @@ export function lineFieldTone(line = {}, field) {
   const gaps = linePertinentGaps(line);
   if (gaps[field]) return 'incomplete';
   if (field === 'quantity') return Number(line.quantity) > 0 ? 'done' : 'incomplete';
+  if (field === 'price') return Number(line.price) > 0 ? 'done' : 'incomplete';
   if (field === 'supplier') return hasFieldValue(line.supplierId) ? 'done' : 'neutral';
-  if (field === 'paid' || field === 'sku' || field === 'price' || field === 'description') {
+  if (field === 'paid' || field === 'sku' || field === 'description') {
     return hasFieldValue(line[field]) ? 'done' : 'incomplete';
   }
   return hasFieldValue(line[field]) ? 'done' : 'neutral';

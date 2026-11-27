@@ -1528,6 +1528,57 @@ describe('CustomerDetail', () => {
     });
   });
 
+  test('billable hours can be corrected on the job and wrong time log rows can be removed', async () => {
+    axios.get.mockImplementation((url) => {
+      if (String(url).includes('labor-entries')) {
+        return Promise.resolve({
+          data: [{
+            _id: 't1',
+            hours: 8,
+            workType: 'install',
+            date: '2026-11-10',
+            userId: { username: 'brian' },
+          }],
+        });
+      }
+      return Promise.resolve({
+        data: {
+          ...customer,
+          serviceJobs: [{ ...customer.serviceJobs[0], hoursWorked: 8, hourlyRate: 120 }],
+        },
+      });
+    });
+    axios.put.mockResolvedValue({ data: { _id: 'j1', hoursWorked: 4 } });
+    axios.delete.mockResolvedValue({ data: { msg: 'Labor entry deleted' } });
+
+    await renderPage();
+    await userEvent.click(within(screen.getByTestId('job-ticket-j1')).getByRole('button', { name: 'Edit' }));
+    const form = screen.getByRole('form', { name: 'Job ticket' });
+    const billable = within(form).getByLabelText('Billable hours');
+    expect(billable).not.toHaveAttribute('readonly');
+    expect(billable).toHaveValue(8);
+    await userEvent.clear(billable);
+    await userEvent.type(billable, '4');
+    await userEvent.click(within(form).getByRole('button', { name: 'Save job' }));
+    await waitFor(() => {
+      expect(axios.put).toHaveBeenCalledWith(
+        expect.stringContaining('/service-jobs/j1'),
+        expect.objectContaining({ hoursWorked: '4' }),
+        expect.any(Object)
+      );
+    });
+
+    expect(await within(form).findByText(/8 hrs/i)).toBeInTheDocument();
+    window.confirm = jest.fn(() => true);
+    await userEvent.click(within(form).getByRole('button', { name: 'Remove hours' }));
+    await waitFor(() => {
+      expect(axios.delete).toHaveBeenCalledWith(
+        expect.stringContaining('/api/labor-entries/t1'),
+        expect.any(Object)
+      );
+    });
+  });
+
   test('stays on the job after save and drops the unsaved copy', async () => {
     axios.put.mockResolvedValue({ data: { _id: 'j1' } });
     await renderPage();

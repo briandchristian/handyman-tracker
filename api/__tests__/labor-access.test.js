@@ -190,7 +190,18 @@ describe('staff labor access', () => {
       .put(`/api/labor-entries/${install.body._id}`)
       .set(asStaff())
       .send({ hours: 4 });
-    expect(editTime.status).toBe(403);
+    expect(editTime.status).toBe(200);
+    expect(editTime.body.hours).toBe(4);
+
+    const afterEdit = await request(app).get(`/api/customers/${customerId}`).set(asStaff());
+    const editedTicket = afterEdit.body.serviceJobs.find((item) => String(item._id) === String(jobId));
+    expect(editedTicket.hoursWorked).toBe(4);
+    expect(editedTicket.laborPay).toBe(240);
+
+    const deleteTime = await request(app)
+      .delete(`/api/labor-entries/${warranty.body._id}`)
+      .set(asStaff());
+    expect(deleteTime.status).toBe(200);
 
     const ownExpenses = await request(app).get('/api/expenses').set(asStaff());
     expect(ownExpenses.body).toHaveLength(1);
@@ -199,12 +210,12 @@ describe('staff labor access', () => {
     const adminView = await request(app)
       .get(`/api/labor-entries?customerId=${customerId}&projectId=${jobId}`)
       .set(asAdmin());
-    expect(adminView.body.map((entry) => entry.hourlyCost).sort()).toEqual([20, 20]);
+    expect(adminView.body.map((entry) => entry.hourlyCost)).toEqual([20]);
 
     const day = await request(app)
       .get('/api/labor-entries?from=2026-11-24&to=2026-11-24&day=1')
       .set(asStaff());
-    expect(day.body.day).toEqual({ hours: 4, amount: 80 });
+    expect(day.body.day).toEqual({ hours: 5, amount: 100 });
 
     const activity = await request(app).get('/api/activity').set(asStaff());
     const lines = activity.body.map((row) => row.summary);
@@ -212,6 +223,8 @@ describe('staff labor access', () => {
       'helper changed the customer labor rate from $120 to $60 on Church cameras',
       'helper logged 2 hours of install',
       'helper logged 1 hours of warranty',
+      'helper updated 4 hours of install',
+      'helper deleted 1 hours of warranty',
       'helper added a $18 expense',
     ]));
     expect(lines.join('\n')).not.toMatch(/\$20/);
@@ -219,8 +232,8 @@ describe('staff labor access', () => {
     const books = await request(app).get('/api/accounting/summary').set(asAdmin());
     const row = books.body.jobs.find((item) => item.projectName === 'Church cameras');
     expect(row).toMatchObject({
-      laborCost: 60,
-      billed: 120,
+      laborCost: 80,
+      billed: 240,
     });
     expect(books.body.indirect.labor).toBe(20);
   });
