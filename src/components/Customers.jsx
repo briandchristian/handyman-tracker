@@ -2,7 +2,8 @@
  * Customer directory. The list is open on this page. Add New Customer stays collapsed.
  * Contact edits and job add/edit/remove live on the customer page.
  * A customer created from the public Request a Bid page keeps that source on the card.
- * Newest customers are listed first by default. A button flips the list to oldest first.
+ * Newest customers are listed first by default from the Mongo id.
+ * The sort control also offers oldest first and account number order.
  */
 import { useEffect, useState } from 'react';
 import axios from 'axios';
@@ -11,9 +12,8 @@ import API_BASE_URL from '../config/api';
 import { AlignedFormGrid, AlignedFormField } from './common/AlignedFormGrid';
 import { CUSTOMER_KINDS, customerKindLabel } from '../constants/customerPeople';
 import {
+  CUSTOMER_SORT_OPTIONS,
   DEFAULT_CUSTOMER_SORT,
-  customerSortLabel,
-  nextCustomerSort,
   sortCustomers,
 } from '../utils/customerDirectory';
 import SectionToggle from './SectionToggle';
@@ -189,14 +189,21 @@ export default function Customers() {
                   className="w-full p-4 md:p-3 border border-gray-300 rounded bg-gray-100 text-black text-base md:text-sm"
                 />
               </div>
-              <button
-                type="button"
-                className="btn-row btn-row-secondary shrink-0"
-                aria-pressed={sortOrder === DEFAULT_CUSTOMER_SORT}
-                onClick={() => setSortOrder((prev) => nextCustomerSort(prev))}
-              >
-                {customerSortLabel(sortOrder)}
-              </button>
+              <div className="shrink-0 sm:w-44">
+                <label className="block text-gray-700 mb-2 font-medium text-base md:text-sm" htmlFor="customer-directory-sort">
+                  Sort
+                </label>
+                <select
+                  id="customer-directory-sort"
+                  value={sortOrder}
+                  onChange={(e) => setSortOrder(e.target.value)}
+                  className="w-full p-4 md:p-3 border border-gray-300 rounded bg-gray-100 text-black text-base md:text-sm"
+                >
+                  {CUSTOMER_SORT_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>{option.label}</option>
+                  ))}
+                </select>
+              </div>
             </div>
 
             <div className="space-y-3">

@@ -1,0 +1,308 @@
+,,,,
+Pricing Effective 07/10/2026,,,,
+Manufacturer,Manufacturer SKU,Part_Type,Description, BHS Dealer Price 
+2GIG,2GIG-AC1,PWSUPPLY,2GIG Replacement Power Supply,$13.84
+2GIG,2GIG-ANT2X,ANTENNA,2GIG EXTERNAL ATTIC MOUNT GSM ANTENNA,$35.14
+2GIG,2GIG-BATT2X,BATTRY,BATTERY PACK 2600MAH STANDARD,$25.55
+2GIG,2GIG-BATTERY-GC3,BATTRY,GC3 REPLACEMENT BATTERY       ,$25.55
+2GIG,2GIG-CO100-345,CARBON,345S Carbon Monoxide Detector,$72.56
+2GIG,2GIG-CO8E-345,CARBON,Encrypted Carbon Monoxide Detector,$77.72
+2GIG,2GIG-DW100-345,SENSOR,345S Wireless D/W Sensor,$12.29
+2GIG,2GIG-DW20E-345,SENSOR,eSeries Enhanced Recessed Door Window Contact.,$16.78
+2GIG,2GIG-DW30-345,SENSOR,Encrypted Outdoor Wireless Contact Sensor,$60.73
+2GIG,2GIG-DWR100-345,SENSOR,Door/Window Recessed,$  14.13 
+2GIG,2GIG-EDG-BATT,BATTRY,,$26.99
+2GIG,2GIG-EDG-NA-AA,PANEL,2GIG Edge AT&T Alarm.com Panel,$335.18
+2GIG,2GIG-EDG-NA-VA,PANEL,2GIG Edge Verizon Alarm.com Panel,$326.47
+2GIG,2GIG-EDG-RK,SECONDARY,2GIG Edge Remote Keypad,$204.40
+2GIG,2GIG-FF100-345,FFAD,Firefighter Smoke and CO Detector,$36.01
+2GIG,2GIG-FF-345,FFAD,FireFighter Wireless Module - Wired Smoke Alarm Audio Detector (2GIG/Honeywell),$43.65
+2GIG,2GIG-FT100-345,FLOOD,345S Wireless Flood/Temp Sensor,$43.29
+2GIG,2GIG-FT1-345,FLOOD,Flood and Temperature Sensor,$44.41
+2GIG,2GIG-FT1E-345,FLOOD,Encrypted Flood and Temperature Sensor,$44.41
+2GIG,2GIG-FTD100-345,FLOOD,Water Leak Detector,$39.68
+2GIG,2GIG-GB100-345,GLASS,345S Wireless Glass Break Detector,$47.39
+2GIG,2GIG-GC2e-345,PANEL,Wireless GC2e Encrypted Touchscreen Alarm Control Panel,$152.27
+2GIG,2GIG-KEY100-345,KEYFOB,345S 4-Button Security Panel Key Ring Remote,$14.41
+2GIG,2GIG-KEY2-345,KEYFOB,2GIG 4 BUTTON KEY RING REMOTE FOR GDR1,$15.28
+2GIG,2GIG-KEY2E-345,KEYFOB,Encrypted 4-button Keyfob Remote,$15.28
+2GIG,2GIG-LTEA-A-GC2,CELLCOMM,ALARM.COM AT&T CAT-1 4G LTE CELL,$125.66
+2GIG,2GIG-LTEV1-A-GC2,CELLCOMM,GC2 Alarm.com CAT1 LTE Module (Verizon),$122.46
+2GIG,2GIG-LTEV1-A-GC3,CELLCOMM,GC3 Alarm.com CAT1 LTE Module (Verizon),$124.60
+2GIG,2GIG-PAD1-345,KEYPAD,2GIG WIRELESS KEYPAD,$43.99
+2GIG,2GIG-PANIC100-345,PANIC,345S Wireless Panic Button Pendant Remote,$24.55
+2GIG,2GIG-PIR100-345,MOITON,345S Passive Infrared Motion Detector,$37.06
+2GIG,2GIG-RPTR100-345,REPEATER,Repeater,$52.44
+2GIG,2GIG-SMKT100-345,SMOKE,345S Smoke Detector,$59.52
+2GIG,2GIG-STZ-1,THERMO,Z-Wave Plus 700-Series Battery Powered Thermostat,$97.96
+2GIG,2GIG-TAKE100-345,TAKE,345S Wireless Takeover Module,$48.76
+2GIG,2GIG-TILT100-345,TILT,345S Wireless Tilt Sensor,$25.01
+2GIG,2GIG-TOUCH-NA-AA,PANEL,GC Touch & Control Security Panel - ATT,$282.79
+2GIG,2GIG-TOUCH-NA-VA,PANEL,GC Touch & Control Security Panel - VZ,$282.79
+2GIG,2GIG-TS1-DESK,MISC,TS1 Desktop Kit (EACH),$9.78
+2GIG,2GIG-TS2-E,SECONDARY,2GIG TS2-E Wireless Touchscreen Keypad,$135.24
+ADC,ADC-CC100-BX,,"Alarm.com Car Connector, AT&T",$95.92
+ADC,ADC-CSVR2000P-1x2TB,SVR,Pro Series 16-channel CSVR with Built-In Gigabit NIC Port for PoE Switch (2TB HDD),$479.34
+ADC,ADC-CSVR2000P-2x3TB,SVR,Pro Series 16-channel CSVR with Built-In Gigabit NIC Port for PoE Switch (6TB HDD),$631.74
+ADC,ADC-CSVR2008P-1x12TB,SVR,Pro Series 8-channel CSVR with 8 Built-In PoE Ports (12TB HDD),"$1,071.87"
+ADC,ADC-CSVR2008P-1x3TB,SVR,Pro Series 8-channel CSVR with 8 Built-In PoE Ports (3TB HDD),$761.75
+ADC,ADC-CSVR2008P-1x6TB,SVR,Pro Series 8-channel CSVR with 8 Built-In PoE Ports (6TB HDD),$912.90
+ADC,ADC-CSVR2016P-1x12TB,SVR,Pro Series 16-channel CSVR with 16 Built-In PoE Ports (12TB HDD),"$1,217.59"
+ADC,ADC-CSVR2016P-1x6TB,SVR,Pro Series 16-channel CSVR with 16 Built-In PoE Ports (6TB HDD),"$1,033.34"
+ADC,ADC-CSVR2016P-2x12TB,SVR,Pro Series 16-channel CSVR with 16 Built-In PoE Ports (24TB HDD),"$1,682.11"
+ADC,ADC-CSVR2108P-1x3TB,SVR,ADC Pro Series CSVR - 3TB 8 Port,$556.11
+ADC,ADC-CSVR2116P-1x6TB,SVR,ADC Pro Series CSVR - 6TB 16 Port,$722.95
+ADC,ADC-S40-T,TEMP,Alarm.com Temperature Sensor,$29.35
+ADC,ADC-SEM300-PS-VZ-M,,"SEM PowerSeries Dual Path US - Verizon, Cat-M",$221.01
+ADC,ADC-SEM300-VT-VZ-M,,"SEM300 Vista Dual Path US - Verizon, Cat-M",$142.51
+ADC,ADC-SG130,MISC,Alarm.Com Smart Gateway,$32.34
+ADC,ADC-SVR210-1TB,SVR,Alarm.com Stream Video Recorder (1TB),$305.94
+ADC,ADC-SVR210-2TB,SVR,Alarm.com Stream Video Recorder (2TB),$342.59
+ADC,ADC-SWM150,FLOOD,Smart Water Valve with Meter,$541.51
+ADC,ADC-SWV100,FLOOD,Smart Water Valve,$204.61
+ADC,ADC-T25,THERMO,Alarm.com Next Gen Smart Thermostat,$122.48
+ADC,ADC-T40K-HD,THERMO,Alarm.com Smart Thermostat HD - Black,$222.74
+ADC,ADC-T40K-HD-W,THERMO,Alarm.com Smart Thermostat HD - White,$222.74
+ADC,ADC-V515,CAMERA,ADC-V515 Indoor HDR Camera with night vision,$96.11
+ADC,ADC-V516,CAMERA,Alarm.com Next Gen Indoor Camera,$78.60
+ADC,ADC-V523x,CAMERA,"Next Generation Wireless Camera, IP, Indoor",$149.17
+ADC,ADC-V530,CAMERA,ADC 4MP Indoor Spotlight Cam,$137.31
+ADC,ADC-V723x,CAMERA,Outdoor Wireless IP Camera with Night Vision,$175.77
+ADC,ADC-V724x,CAMERA,ADC Outdoor Cam w 2Way,$179.71
+ADC,ADC-V729,CAMERA,Alarm.com Floodlight Outdoor Camera,$266.17
+ADC,ADC-V729AC,CAMERA,WiFi ADC Floodlight – AC,$275.43
+ADC,ADC-V730,CAMERA,ADC 4MP Outdoor Cam Spotlight Cam,$217.76
+ADC,ADC-VACC-729-JB,MISC,Junction Box for 729 Floodlight Camera,$27.38
+ADC,ADC-VACC-BAT-2:OB18650,BATTERY,Accessory Battery Pack for Alarm.com Indoor/Outdoor Battery Cameras,$23.99
+ADC,ADC-VACC-DB-A,CAMERA,Alarm.com Digital Doorbell Adapter for W,$18.26
+ADC,ADC-VC727P,CAMERA,Pro Series Commercial Bullet Camera with 2-Way Audio,$174.70
+ADC,ADC-VC728PF,CAMERA,Pro Series 4MP Bullet PoE Camera with Varifocal Lens,$220.93
+ADC,ADC-VC729P,CAMERA,Ethernet ADC Floodlight – DC & POE++ ,$272.38
+ADC,ADC-VC729P-BNDL,CAMERA,ADC-VC729P Floodlight and Injector Bundle,$354.57
+ADC,ADC-VC827P,CAMERA,Pro Series 1080p Dome PoE Camera,$193.59
+ADC,ADC-VC838PF,CAMERA,Pro Series 4MP Turret PoE Camera with Varifocal Lens,$240.40
+ADC,ADC-VC847PF,CAMERA,Pro Series 1080p Dome PoE Camera with Varifocal Lens,$230.20
+ADC,ADC-VDB750,DOORBELL,Alarm.com VDB750 - (Slimline Replacement),$166.80
+ADC,ADC-VDB770,DOORBELL,ADC Video Doorbell with Video Analytics,$161.02
+ADC,ADC-VDB775,CAMERA,ADC Fusion Premium Doorbell Camera,$198.03
+ADC,ADC-VDB780B,DOORBELL,Alarm.com Wireless Video Doorbell - Battery Powered,$218.77
+ADC,ADC-VDB780B-F,DOORBELL,Alarm.com Wireless Video Doorbell - Battery Powered,$189.11
+ADC,ADC-VDBA-750-BPA,MISC,Alarm.com VDB750 - Backplate adaptor for Slimline replacement,$5.71
+ADC,ADC-VDBA-780BAT,CAMERA,Battery Pack for ADC-VDB780B Doorbell,$61.31
+ADC,ADC-VPE729DC,MISC,20’ Extension Cord for ADC-V729,$10.71
+ADC,ADC-VPE-729DC,MISC,20’ Extension Cord for ADC-V729,$9.83
+ADC,ADC-W110,POE,PoE to Wi-Fi Bridge,$44.22
+ADC,ADC-W115C,MISC,Alarm.com Smart Chime + Wireless Digital Chime,$49.57
+ADC,TL-PoE170S,MISC,TL-PoE170S PoE++ Injector for ADC-VC729P,$71.37
+ADC,XT-510-US-VZ,CELLCOMM,Simon XT/XTi LTE Verizon Cell,$126.64
+ADC,XT-512-US-AT,CELLCOMM,Simon XT/XTi LTE AT&T Cell,$128.66
+ADC ,ADC-V731B,CAMERA,ADC 4MP Indoor/Outdoor Battery Spotlight Camera,$237.79
+ADC ,ADC-V731B-SP4W-BNDL,,ADC 4MP Battery Spotlight Camera and Solar Panel Bundle,
+ADC ,ADC-VACC-BAT-2LIB18650,,ADC Accessory Battery Pack,
+ADC ,ADC-VACC-SP4W,,ADC Solar Panel Video Device Accessory,$46.41
+ADI Lock Express,F80ELA626,DRLCK,F-SERIES STOREROOM LOCK,$78.58
+Alarm Controls Corp,1200S,MISC,"THE 1200 POUND, UL LISTED TO 10 STANDARD",$150.68
+Altronix,AX-AL624,MISC,"6/12DVC, 1.2AMP 24DVC, 750MA",$21.64
+Altronix,RBSNTTL,MISC,ALT Relay Sen,$16.49
+Altronix,SMP3,MISC,Power Supply 2.5AMP 6/12VDC,$38.58
+Assa Abloy,9400-630,MISC,9400-12/24D-630 - Rim Strike,$309.20
+DSC,ADP1310-NA,MISC,TRANSFORMER 13.8 VDC 1A F/GS3060,$16.50
+DSC,BV-300,MISC,Hardwired PIR 50 x 60 w/out Pet Immunity,$25.09
+DSC,BV-500,MISC,360'  Ceiling Mount PIR 30 x 30,$44.48
+DSC,EV-DW4917,CONTACT,433MHz wireless recessed door transmitter.,$58.94
+DSC,PC5003C,PANEL,Empty Large Cabinet - for Power Series,$24.95
+DSC,PG9303,SENSOR,"POWERG WIRELESS MAGNETIC CONTACT, 915MHZ",$28.00
+DSC,PG9307,CONTACT,Power G Recessed Sensor,$48.25
+DSC,PG9309,SENSOR,PWRG 915MHZ WRELES DR/WNDWCNT,$32.25
+DSC,PG9901,SIREN,Power G Siren,$79.00
+DSC,PG9905,TEMP,Power G Temperature Sensor,$61.83
+DSC,PG9914,MOTION,Power G Motion Sensor,$59.50
+DSC,PG9920,REPEATER,Power G Repeater,$113.13
+DSC,PG9922,GLASS,Power G Glass Break Sensor,$84.75
+DSC,PG9933,CARBON,Power G Carbon,$81.25
+DSC,PG9936,SMOKE,Power G Smoke Detector,$108.12
+DSC,PG9938,PANIC,Power G Panic Button,$39.00
+DSC,PG9939,KEYFOB,PowerG 915 Mhz Wireless 4-button Key,$35.25
+DSC,PG9945,SENSOR,PowerG Wireless Door / Window Contact With Auxiliary Input,$29.50
+DSC,PG9949,KEYFOB,Power G 2-Button Keyfob,$33.97
+DSC,PG9985,FLOOD,Power G Flood Sensor,$56.97
+DSC,PG9WLSHW8,TRANSLATOR,PowerG Translator,$130.20
+DSC,PS1520,MISC,"1.5 Amp, 6-12 Vdc generic power supply.",$28.58
+DSC,PS3020,MISC,"3 Amp, 6-12 Vdc generic power supply.",$52.19
+DSC,SCW-BATTERY,BATTRY,Replacement battery for PowerSeries,$47.92
+DSC,WLS922L-433,GLASS,433MHZ WRLS GLSBRK DET W/LITH BTY,$92.15
+DSC,WS4904P,MOTION,433MHZ WIRELESS PASSIVE INFRARED MOTION,$92.97
+DSC,WS4933,CARBON,"433MHZ WRLS CO DET COMPATIBLE W/ALEXOR, IMPASSA",$92.10
+DSC,WS4936,SMOKE,WRLS 433 MHZ P/E SM DET W/BUILT-IN HEAT DET (UL),$83.46
+DSC,WS4939,KEYFOB,4-button 433 MHz wireless key with multifunction clip.,$48.23
+DSC,WS4945,SENSOR,433MHZ WRLS DR/WINDOW CNT W/NORMALLY CLOSED EXTE,$40.69
+DSC,WS4945BN,SENSOR,"433MHz wireless door/window contact in brown plastics, w/normally closed external contact input, PCB antenna, case and wall tamper.  English/French/Spanish installations instructions. ",$44.72
+DSC,WS4985,FLOOD,WATER DETECTION - WALL MOUNT,$65.42
+DSC,WS9LCDWF9,SECONDARY,PowerG Wireless Arming Station,$132.36
+GENERIC,CR123A,BATTRY,"CR123A Battery - regardless of manufacturer, battery size",$4.11
+Genesis,WG-21965002,MISC,18(4)+22(2+4+6)1S CMR OAJ 5C Y - CABLE,$379.36
+Honeywell,621,MISC,RJ31X TELEPHONE JACK,$4.99
+Honeywell,747,SIREN,"Indoor siren, 2 tone wall mount",$10.54
+Honeywell,958,MISC,"Overhead contact, adj mag, SPST 2 inch gap UL",$16.19
+Honeywell,960,CONTACT,"2-1/2"" GAP SURF MNT XTP",$53.99
+Honeywell,997,MOTION,36'D 360-DEG CEILING PIR,$41.95
+Honeywell,4204,MISC,"4 RELAY MODULE FOR FA148CP, FA168CPS, FA1220CV, FA1340C, FA1600C/CA/CB FA1660C AND FA1700C.",$59.96
+Honeywell,4219,ZONE EXPANDER,8 ZONE HARDWIRED EXPANDER,$58.79
+Honeywell,5815,CONTACT,DUAL-ZONE DOOR/WINDOW TRANSMITTER,$22.23
+Honeywell,5828,KEYPAD,Wireless LCD Digital Display Keypad  ,$82.55
+Honeywell,5853,GLASS,WIRELESS GLASSBREAK 25' W/FLEXGUARD,$56.57
+Honeywell,5899,MISC,Honeywell 4-pk Magnets,$14.26
+Honeywell,6148,KEYPAD,"FIXED ENGLISH LCD KEYPAD, WITH BACKLIGHTING.",$70.99
+Honeywell,1317-1,MISC,"TRANSFORMER, 16.5 V, 25VA",$26.99
+Honeywell,300-04705V1,MISC,Power supply class-II 9VDC,$14.99
+Honeywell,4100SM,MISC,SERIAL INTERFACE MODULE,$123.99
+Honeywell,4208U,ZONE EXPANDER,V-PLEX 8-ZN EXPANDER,$71.33
+Honeywell,5800C2W,TAKEOVER,HARDWIRED TAKEOVER MODULE - 9 ZONES W/POWER SUPPLY,$67.98
+Honeywell,5800COV,CARBON,Wireless Carbon Monoxide (CO) Detector,$126.99
+Honeywell,5800MINI,CONTACT,WIRELESS DOOR/WINDOW SENSOR (BROWN 5800MINI-BR OPTIONAL),$21.96
+Honeywell,5800PIR-RES,MOTION,WIRELESS PIR 35X40 (80LBS.),$35.96
+Honeywell,5800RPS,CONTACT,Honeywell Wireless Recessed Plunger Contact,$47.01
+Honeywell,5800SMOKEV,SMOKE ,Resideo Wireless Smoke/Heat Detector,$59.96
+Honeywell,5800SS1,SHOCK,WIRELESS 10'D SHOCK SENSOR,$55.31
+Honeywell,5802WXT,PANIC,Single-Button Personal Panic,$36.04
+Honeywell,5809SS,HEAT,HEAT DETECTOR TRANSMITTER,$60.81
+Honeywell,5816OD,TRANSMITTER,WIRELESS OUTDOOR WEATHERPROOF TRANSMITTER,$70.64
+Honeywell,5816WMWH,CONTACT,DUAL-ZONE DOOR/WINDOW TRANSMITTER,$15.54
+Honeywell,5817XT,TRANSMITTER,3 ZONE UNIVERSAL TRANSMITTER,$53.16
+Honeywell,5818MNL,CONTACT,Recessed transmitter,$27.76
+Honeywell,5819S,SHOCK,Wireless Door/Window Shock Sensor,$54.62
+Honeywell,5820L,CONTACT,"TRANSMITTER,DOOR,WINDOW",$30.92
+Honeywell,5822T,TILT,Wireless Tilt Sensor,$31.54
+Honeywell,5834-4,KEYFOB,Four-Button Modern Wireless Remote,$18.30
+Honeywell,5881ENL,RECEIVER,8-ZN WIRELESS RECEIVER,$57.37
+Honeywell,5881ENM,RECEIVER,"Wireless Receiver, 16 Zones",$61.40
+Honeywell,6150RF,KEYPAD,Fixed English Keypad w RF,$109.56
+Honeywell,6160RF,KEYPAD,Alpha Integrated Alarm Keypad Large/easy-to-use keypad. Keys continuously backlit for greater visibility. Speaker w/audible beeps. Zones & system events displayed in plain English. No confusing blinking lights. 4 programmable function keys. System functions clearly labeled.,$188.80
+Honeywell,CAMWE-WO,,First Alert CAMWE-WO VX3 2MP HD Outdoor Camera,$169.99
+Honeywell,CAMW-WDB,,First Alert CAMW-WDB VX1 HD Video Doorbell,$169.99
+Honeywell,K10145WH-1,TRANSFORMER,9VAC Transformer - 9VAC 25VA Used For 5800RP,$22.99
+Honeywell,LTEM-XA,CELLCOMM,LTE Cellular Communicator for VISTA,$133.99
+Honeywell,LTEM-XV,CELLCOMM,VISTA 4G LTE COMMUNICATOR,$133.99
+Honeywell,PROA7BARXUS,MISC,Honeywell Pro Series Transformer with Barrel Jack,$16.36
+Honeywell,PROA7DM,MISC,Honeywell Pro Series Desk Mount for PROA7A10,$16.01
+Honeywell,PROA7PLUS,PANEL,"Honeywell home Pro A7 Plus  7"" touchscreen",$212.41
+Honeywell,PROA7XFMRUS,MISC,Honeywell Pro Series Transformer with Terminal Block,$16.36
+Honeywell,PROINDMV,MOTION,Honeywell Pro Series Indoor MotionViewer PIR/Camera,$63.83
+Honeywell,PROLTE-A2,CELLCOMM,Honeywell Pro Series AT&T LTE Cellular Module,$93.00
+Honeywell,PROLTE-ANT,ANTENNA,Honeywell Pro Series Extended Antenna for LTE Cellular,$14.71
+Honeywell,PROOUTMV,,Honeywell Home ProSeries Outdoor Motion Viewer,$126.99
+Honeywell,PROOUTMV-MB,,Honeywell Home Mounting Bracket Outdoor Motion Viewer,$14.40
+Honeywell,PROREPEATER,REPEATER,Honeywell Pro Series SIX Wireless Repeater,$76.90
+Honeywell,PROSIXC2W,TRANSLATOR,Honeywell Pro Series Wired Zone to Wireless Translator Module,$60.22
+Honeywell,PROSIXCMBOV,SMOKE,Honeywell Pro Series Smoke/Heat and Carbon Monoxide Detector ,$181.99
+Honeywell,PROSIXCTV,CONTACT,Honeywell Pro Series Extended Range Contact with Wired Loop,$16.99
+Honeywell,PROSIXFLOOD,FLOOD,Honeywell Pro Series Flood Detector,$35.03
+Honeywell,PROSIXFOB,KEYFOB,ProSeries KeyFob,$18.62
+Honeywell,PROSIXGB,GLASS,Honeywell Pro Series Glassbreak Dectector,$52.87
+Honeywell,PROSIXLCDKP,KEYPAD,Honeywell Pro Series Wireless LCD Secondary Keypad,$71.17
+Honeywell,PROSIXMED,PEND,Honeywell Pro Series Medical Pendant,$30.66
+Honeywell,PROSIXMINI2,CONTACT,Honeywell Pro Series Miniature Contact,$17.53
+Honeywell,PROSIXPIR,MOTION,Honeywell Pro Series Pet-immue Motion Detector,$32.85
+Honeywell,PROSIXSHOCK,SHOCK,Honeywell Pro Series Extended Range with Built-in Shock Sensor,$37.23
+Honeywell,PROSIXSIREN,SIREN,Honeywell Pro Series Wireless Indoor Siren,$60.22
+Honeywell,PROSIXSIRENO,SIREN,Honeywell Pro Series Wireless Outdoor/ Weatherproof Siren,$87.59
+Honeywell,PROSIXSMOKEV,SMOKE,Honeywell Pro Series Smoke Detector,$55.47
+Honeywell,PROTAKEOVER,TAKEOVER,Honeywell Pro Series Multi Wireless Format Takeover Module,$49.27
+Honeywell,PROWLTOUCH,SECONDARY,Honeywell Pro Series Wireless Touchscreen Secondary Screen,$178.16
+Honeywell,PROWLTOUCHDM,MISC,Honeywell Pro Series Desk Mount for PROWLTOUCH,$19.21
+Honeywell,THX321WFS3001W/U,THERMO,Honeywell Home T10 Wi-Fi Thermostat with Remote Room Sensor,$257.60
+Honeywell,Z5SWPID,OUTLET,Honeywell 15A Z-Wave Outlet and Repeater,$52.99
+Honeywell,Z5SWPIO,ZWAVE,Z-Wave Plug-In Outdoor Smart Switch,$59.99
+Illumivue,IP4B-NC,,4MP IP Bullet Camera with NightColor,$113.25
+Illumivue,IP4T-NC,,4MP IP Turret Camera with NightColor,$109.00
+Illumivue,NVR8-KIT,,Brinks-IP1 Kit (Home Monitoring Kit 1),$600.00
+Illumivue,POLE-MOUNT,MISC,Outdoor pole adapter for Illumivue dome/turret cameras,$24.25
+Illumivue,SMALL-BACK,MISC,White Small back box for Illumivue IP turret cameras,$9.99
+Illumivue,SMALL-WALL,MISC,White Wall Mount for all Illumivue fixed lens dome/turret cameras,$18.99
+IQ,QZ8103-840,IMAGES,IQ/GE Image Sensor,$93.66
+Kantech,T.REX-LT,CONTACT,T.REX REQ TO EX DETCTR WHT,$88.40
+Kwikset,98935-001,DRLCK,"Home Connect 620 Trad Smart Lock with Z-Wave, Satin Nickel",$107.80
+Kwikset,98935-002,DRLCK,"Home Connect 620 Trad Smart Lock with Z-Wave, Venetian Bronze",$107.80
+Kwikset,98935-003,DRLCK,"Home Connect 620 Trad Smart Lock with Z-Wave, Polished Brass",$107.80
+Kwikset,98935-004,DRLCK,"Home Connect 620 Contemp Smart Lock with Z-Wave, Satin Nickle ",$107.80
+Kwikset,98935-005,DRLCK,"Home Connect 620 Contemp Smart Lock with Z-Wave, Venetian Bronze",$107.80
+Kwikset,98935-006,DRLCK,"Home Connect 620 Contemp Smart Lock with Z-Wave, Polished Chrome",$107.80
+Kwikset,98935-007,DRLCK,"Home Connect 620 Contemp Smart Lock with Z-Wave, Matte Black",$107.80
+Kwikset,99120-037,DRLCK,KWIKSET SMARTCODE Z WAVE LEVER- SATIN NI,$171.99
+LiftMaster,821LMC-S,GDOPEN,Liftmaster Smart Garage Bndle,$50.80
+LiftMaster,828LM,GDOPEN,LIFTMASTER INTERNET GATEWAY   ,$69.93
+Linear,GD00Z-8-GC,GDOPEN,Gocontrol Z-Wave Garage Door Opener Remote Controller Accessory,$112.92
+Linear,WO15EMZ5-1,ZWAVE,2GIG GoControl Z-Wave Single Wall Outlet,$36.60
+Oem Access 231,0E-ISOPK25,MISC,ISO 26 BIT - Single Unit,$84.99
+Oem Access 231,0E-KEYFPK25,KEYFOB,KEYFOB 26 BIT 125KHZ GRAY - Single unit,$81.99
+Qolsys,IQDLK-PGK-MB,DRLCK,"PowerG Door lock, Matte Black",$122.73
+Qolsys,IQDLK-PGK-ORB,DRLCK,"PowerG Door lock, Oil-Rubbed Bronze",$122.73
+Qolsys,IQDLK-PGK-SN,DRLCK,"PowerG Door lock, Satin Nickel",$122.73
+Qolsys,IQDMR-PG,,PowerG Dimmer.  In-Wall,$35.80
+Qolsys,IQIDP-PG,,PowerG Indoor Smart Plug,$24.55
+Qolsys,IQODP-PG,,PowerG Outdoor Smart Plug with 2 outlets.,$35.80
+Qolsys,IQP4001,PANEL,IQ Panel 4 (Verizon) (SRF:319 + PowerG:915) with Smart Wall Mount,$335.00
+Qolsys,IQP4002,PANEL,IQ Panel 4 (Verizon) (SRF:433 + PowerG:915) with Smart Wall Mount,$371.59
+Qolsys,IQP4003,PANEL,IQ Panel 4 (Verizon) (SRF:345 + PowerG:915) with Smart Wall Mount,$371.59
+Qolsys,IQP4004,PANEL,IQ Panel 4 (AT&T) (SRF:319 + PowerG:915) with Smart Wall Mount,$335.00
+Qolsys,IQP4005,PANEL,IQ Panel 4 (AT&T) (SRF:433 + PowerG:915) with Smart Wall Mount,$371.59
+Qolsys,IQP4006,PANEL,IQ Panel 4 (AT&T) (SRF:345 + PowerG:915) with Smart Wall Mount,$371.59
+Qolsys,IQP4071,PANEL,IQ4 - Automation Only Panel - Verizon,$486.87
+Qolsys,IQP4072,PANEL,IQ4 - Automation Only Panel - ATT,$486.87
+Qolsys,IQP4BASE-GRY,MISC,IQ Panel 4 Base Speaker Stand - Gray,$81.50
+Qolsys,IQP4STAND-WHT,MISC,IQ Panel 4 Desk Stand - White,$9.30
+Qolsys,IQP5017,PANEL,IQ Panel 5 PowerG 915 Verizon,$328.00
+Qolsys,IQP5018,PANEL,IQ Panel 5 PowerG 915 AT&T,$328.00
+Qolsys,IQPH051,HUB,IQ4 Hub Single SRF - 319 Verizon,$267.61
+Qolsys,IQPH052,HUB,IQ4 Hub Single SRF - 345 Verizon,$277.27
+Qolsys,IQPH053,HUB,IQ4 Hub Single SRF  - 433 Verizon,$267.61
+Qolsys,IQPH054,HUB,IQ4 Hub Single SRF - Power G Verizon,$267.61
+Qolsys,IQPH055,HUB,IQ4 Hub Single SRF - 319 ATT,$277.27
+Qolsys,IQPH056,HUB,IQ4 Hub Single SRF - 345 ATT,$274.00
+Qolsys,IQPH057,HUB,IQ4 Hub Single SRF - 433 ATT,$267.61
+Qolsys,IQPH058,HUB,IQ4 Hub Single SRF - Power G ATT,$267.61
+Qolsys,IQR-PG,SECONDARY,IQ Remote Secondary Touchscreen PowerG,$204.55
+Qolsys,IQSKT-PG,,PowerG In-wall socket with 2 outlets.,$34.66
+Qolsys,IQSM,,IQ Shock Mini - S Sensor,$21.88
+Qolsys,IQSWH-PG,,PowerG In-wall Dimmer Switch.,$33.52
+Qolsys,IQWV908,FLOOD,IQ Water Valve,$238.41
+Qolsys,IQWV908-KIT-PG,FLOOD,IQ Water Kit (PowerG),$279.99
+Qolsys,IQWV908-KIT-SL,FLOOD,IQ Water Kit (S-Line),$279.99
+Qolsys,QC0003-840,IMAGE,Image Sensor Daughter Card,$21.24
+Qolsys,QC0004-840,,IQ 433RF Daughter Card,$33.10
+Qolsys,QC0005-840,,IQ 345RF Daughter Card,$33.10
+Qolsys,QR0041-840,BATTRY,IQ BATTERY for IQ Panel 2 and 2+,$29.20
+Qolsys,QR0051-840,TRANSFORMER,IQ PANEL 2 POWER SUPPLY,$14.60
+Qolsys,QR0083-840,BATTRY,IQ BATTERY - replacement for IQ4 Panel,$29.20
+Qolsys,QR0096-840,MISC,Qolsys Table Stand for IQR-PG Remote,$8.40
+Qolsys,QS1131-840,TILT,Brinks Home Wireless Garage Door Tilt Sensor,$32.90
+Qolsys,QS1133-840,SENSOR,Standard Door Window Sensor S-Line Encryption,$32.90
+Qolsys,QS1134-840,CONTACT,Brinks Home Recessed Door/Window Contact,$32.90
+Qolsys,QS1135-840,CONTACT,Brinks Home Encrypted Door/Window Sensor,$14.20
+Qolsys,QS1137-840,SENSOR,MINI DOOR WINDOW SENSOR TERMINAL BLOCK S-LINE,$27.00
+Qolsys,QS1231-840,MOTION,Brinks Home S-Line Encrypted Pet Immune Wireless Motion,$27.56
+Qolsys,QS1314-840,PEND,IQ Fall Pendant,$64.20
+Qolsys,QS1331-840,KEYFOB,IQ KEY FOB S-LINE - WIRELESS,$24.75
+Qolsys,QS1332-840,PEND,IQ - Pendant - S,$36.00
+Qolsys,QS1431-840,GLASS,Brinks Home S-Line Encrypted Glass Break Sensor,$66.75
+Qolsys,QS5130-840,SMOKE,Brinks Home Smoke - Wireless Smoke Detector with Heat,$66.01
+Qolsys,QS5210-840,CARBON,IQ Carbon Monoxide Detector,$74.00
+Qolsys,QS5519-840,SMOKE,IQ Wireless Heat Detector - 319.5 MHz,$65.80
+Qolsys,QS5519-840,,IQ Heat 135/200,$65.80
+Qolsys,QS5535-840,TEMP,IQ Wireless Freeze Sensor,$27.55
+Qolsys,QS5536-840,FLOOD,Brinks Home Encrypted Wireless Flood Detector,$48.17
+Qolsys,QZ2131-840,OUTLET,IQ Smart Outlet Plug,$33.25
+Qolsys,QZ2141-840,OUTLET,IQ Dimmer (700 Series),$33.04
+Qolsys,QZ2142-840,OUTLET,IQ Smart Dimmer Outlet Plug,$33.85
+Qolsys,QZ2300-840,SIREN,Brinks Home Siren - Wireless Z-Wave Siren,$58.13
+Resideo,CAMW-WI,CAMERA,VX5 First Alert Indoor Camera,$116.99
+Resideo,TH6320ZW2007,THERMO,Honeywell Z-Wave T6 Pro Programmable Thermostat,$158.34
+Resolution,RE508X,TRANSLATOR,"Universal Hardwire to Wireless Translator - Compatible with DSC, Honeywell, Interlogix and 2GIG panels. Battery included.",$90.20
+Resolution,RE524X,TRANSLATOR,"Universal Wireless to Wireless Translator - Compatible with DSC, Honeywell, Interlogix, 2GIG and Napco sensors. Battery included.",$91.48
+Securitron,SN-TSBC,MISC,XTRA DOOR CORD W/GRY/BK CAP,$23.93
+Securitron Magnalock Corp,M62,MISC,M62 1200LB 12/24VDC MAGLOCK,$314.99
+Securitron Magnalock Corp,TSB-CL,MISC,TOUCH SENSE BAR-36IN CLR ANODIZED,$316.32
+System Sensor,BK-5601P,SMOKE,Mechanical Heat Detector,$17.59
+Tane,66WG,CONTACT,"Overhead Door Contact, Track Mount",$24.65
+Telguard,TG4LA002,CELLCOMM,TELGUARD TG-4 LTE-A           ,$286.75
+TP Link,RE105,RANGE,TP-Link 300 Mbps Wi-Fi Range Extender,$22.34

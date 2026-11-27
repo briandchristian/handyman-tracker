@@ -56,6 +56,7 @@ describe('QuickPicks page', () => {
     renderPage();
 
     expect(await screen.findByRole('heading', { name: 'Quick picks' })).toBeInTheDocument();
+    expect(screen.getByTestId('quick-picks').className).toContain('max-w-6xl');
     const add = screen.getByRole('button', { name: 'Add a part' });
     const shelf = screen.getByRole('button', { name: 'In inventory' });
     const list = screen.getByRole('button', { name: 'Quick pick list' });
@@ -301,6 +302,198 @@ describe('QuickPicks page', () => {
     });
     expect(screen.getByRole('status')).toHaveTextContent('Imported into inventory');
     expect(screen.queryByRole('button', { name: 'Import into inventory' })).not.toBeInTheDocument();
+  });
+
+  test('shows a Brinks price list section under Quick picks', async () => {
+    axios.get.mockImplementation((url) => {
+      if (String(url).includes('/api/brinks-price-list')) {
+        return Promise.resolve({
+          data: {
+            items: [
+              { _id: 'b1', sku: '2GIG-AC1', description: '2GIG Replacement Power Supply', bhsPrice: 13.84 },
+            ],
+          },
+        });
+      }
+      if (String(url).includes('/api/inventory')) return Promise.resolve({ data: [] });
+      return Promise.resolve({ data: { quickPicks: [contact, relay] } });
+    });
+    renderPage();
+    expect(await screen.findByRole('button', { name: 'Brinks price list' })).toHaveAttribute('aria-expanded', 'false');
+    await openSection('Brinks price list');
+    expect(await screen.findByText('2GIG-AC1')).toBeInTheDocument();
+    expect(screen.getByText('2GIG Replacement Power Supply')).toBeInTheDocument();
+    expect(screen.getByText(/13\.84/)).toBeInTheDocument();
+    expect(screen.getByText(/1 part loaded/i)).toBeInTheDocument();
+    expect(screen.getByLabelText('Search Brinks price list')).toBeInTheDocument();
+    const row = screen.getByText('2GIG-AC1').closest('li');
+    expect(row.className).toMatch(/grid/);
+    const actions = within(row).getByTestId('brinks-row-actions');
+    expect(within(actions).getByRole('button', { name: 'Add to quick pick' })).toBeInTheDocument();
+    expect(within(actions).queryByRole('button', { name: 'Add with BHS as Price' })).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Import Brinks CSV')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Delete Brinks list' })).toBeInTheDocument();
+  });
+
+  test('imports a Brinks CSV and can delete the list', async () => {
+    const user = userEvent.setup();
+    let brinksItems = [];
+    axios.get.mockImplementation((url) => {
+      if (String(url).includes('/api/brinks-price-list')) {
+        return Promise.resolve({ data: { items: brinksItems } });
+      }
+      if (String(url).includes('/api/inventory')) return Promise.resolve({ data: [] });
+      return Promise.resolve({ data: { quickPicks: [] } });
+    });
+    axios.post.mockImplementation((url) => {
+      if (String(url).includes('/api/brinks-price-list/import')) {
+        brinksItems = [
+          { _id: 'b1', sku: 'DSC-1', description: 'One part', bhsPrice: 9 },
+        ];
+        return Promise.resolve({ data: { count: 1, items: brinksItems } });
+      }
+      return Promise.resolve({ data: {} });
+    });
+    axios.delete.mockResolvedValue({ data: { count: 0, items: [] } });
+
+    const csv = [
+      'Manufacturer,Manufacturer SKU,Part_Type,Description, BHS Dealer Price ',
+      'DSC,DSC-1,SENSOR,One part,$9.00',
+    ].join('\r\n');
+    const RealFileReader = global.FileReader;
+    global.FileReader = class {
+      readAsArrayBuffer() {
+        const encoded = Uint8Array.from(csv, (ch) => ch.charCodeAt(0));
+        this.result = encoded.buffer;
+        queueMicrotask(() => this.onload?.());
+      }
+      readAsText() {
+        this.result = csv;
+        queueMicrotask(() => this.onload?.());
+      }
+    };
+
+    try {
+      renderPage();
+      await openSection('Brinks price list');
+      const input = await screen.findByLabelText('Import Brinks CSV');
+      const file = new File([csv], 'brinks.csv', { type: 'text/csv' });
+      // jsdom File often lacks arrayBuffer; force the FileReader path used in older DOMs.
+      Object.defineProperty(file, 'arrayBuffer', { value: undefined });
+      await user.upload(input, file);
+
+      await waitFor(() => {
+        expect(axios.post).toHaveBeenCalledWith(
+          expect.stringContaining('/api/brinks-price-list/import'),
+          { csv: expect.stringContaining('DSC-1') },
+          expect.any(Object)
+        );
+      });
+      expect(await screen.findByText('DSC-1')).toBeInTheDocument();
+      expect(screen.getByText(/1 part loaded/i)).toBeInTheDocument();
+
+      window.confirm = jest.fn(() => true);
+      await user.click(screen.getByRole('button', { name: 'Delete Brinks list' }));
+      await waitFor(() => {
+        expect(axios.delete).toHaveBeenCalledWith(
+          expect.stringContaining('/api/brinks-price-list'),
+          expect.any(Object)
+        );
+      });
+      expect(screen.queryByText('DSC-1')).not.toBeInTheDocument();
+      expect(screen.getByText(/0 parts loaded/i)).toBeInTheDocument();
+    } finally {
+      global.FileReader = RealFileReader;
+    }
+  });
+
+  test('adds a Brinks row to quick picks with paid retain and 30 percent price', async () => {
+    const user = userEvent.setup();
+    const brinksItems = [
+      { _id: 'b1', sku: 'DC-1', description: '2GIG Door Contact', bhsPrice: 10 },
+      { _id: 'b2', sku: 'NEW-9', description: 'New Brinks Part', bhsPrice: 20 },
+    ];
+    axios.get.mockImplementation((url) => {
+      if (String(url).includes('/api/brinks-price-list')) {
+        return Promise.resolve({ data: { items: brinksItems } });
+      }
+      if (String(url).includes('/api/inventory')) return Promise.resolve({ data: [] });
+      return Promise.resolve({ data: { quickPicks: [contact] } });
+    });
+    axios.post.mockImplementation((url, body) => {
+      if (String(url).includes('/api/quick-picks')) {
+        return Promise.resolve({
+          data: {
+            _id: body.sku === 'DC-1' ? 'qp1' : 'qp9',
+            ...body,
+          },
+        });
+      }
+      return Promise.resolve({ data: {} });
+    });
+
+    renderPage();
+    await openSection('Brinks price list');
+    await openSection('Quick pick list');
+
+    const dcRow = (await screen.findByText('2GIG Door Contact')).closest('li');
+    expect(within(dcRow).getByText(/On the quick pick list/i)).toBeInTheDocument();
+    expect(dcRow).toHaveAttribute('data-on-quick-pick', 'true');
+    expect(dcRow.className).toMatch(/bg-emerald-50/);
+    expect(dcRow.className).toMatch(/border-emerald-300/);
+    const newRow = screen.getByText('New Brinks Part').closest('li');
+    expect(newRow).not.toHaveAttribute('data-on-quick-pick', 'true');
+    expect(newRow.className).not.toMatch(/bg-emerald-50/);
+    await user.click(within(dcRow).getByRole('button', { name: 'Add to quick pick' }));
+    await waitFor(() => {
+      expect(axios.post).toHaveBeenCalledWith(
+        expect.stringContaining('/api/quick-picks'),
+        { description: '2GIG Door Contact', sku: 'DC-1', paid: 13.92, price: 18.1 },
+        expect.any(Object)
+      );
+    });
+
+    await user.click(within(newRow).getByRole('button', { name: 'Add to quick pick' }));
+    await waitFor(() => {
+      expect(axios.post).toHaveBeenCalledWith(
+        expect.stringContaining('/api/quick-picks'),
+        { description: 'New Brinks Part', sku: 'NEW-9', paid: 20, price: 26 },
+        expect.any(Object)
+      );
+    });
+  });
+
+  test('quick pick Price checkbox loads the matching BHS dealer price', async () => {
+    const user = userEvent.setup();
+    axios.get.mockImplementation((url) => {
+      if (String(url).includes('/api/brinks-price-list')) {
+        return Promise.resolve({
+          data: {
+            items: [
+              { _id: 'b1', sku: 'DC-1', description: 'Door contact', bhsPrice: 10 },
+            ],
+          },
+        });
+      }
+      if (String(url).includes('/api/inventory')) return Promise.resolve({ data: [] });
+      return Promise.resolve({ data: { quickPicks: [contact] } });
+    });
+
+    renderPage();
+    await openSection('Quick pick list');
+    const price = await screen.findByLabelText('Price for Door contact');
+    expect(price).toHaveValue(32.5);
+    const useBhs = screen.getByRole('checkbox', { name: 'Use BHS price for Door contact' });
+    expect(useBhs).not.toBeChecked();
+    await user.click(useBhs);
+    expect(useBhs).toBeChecked();
+    expect(price).toHaveValue(10);
+
+    await openSection('Add a part');
+    fireEvent.change(screen.getByLabelText('New SKU'), { target: { value: 'DC-1' } });
+    fireEvent.change(screen.getByLabelText('New description'), { target: { value: 'Door contact' } });
+    await user.click(screen.getByRole('checkbox', { name: 'Use BHS price for new part' }));
+    expect(screen.getByLabelText('New price')).toHaveValue(10);
   });
 
   test('adds a quantity for an out-of-stock part onto its inventory record', async () => {

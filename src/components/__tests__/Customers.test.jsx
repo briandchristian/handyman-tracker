@@ -357,12 +357,25 @@ describe('Customers Component', () => {
       expect(screen.getAllByText('Jane Smith').length).toBeGreaterThan(0);
     });
 
-    test('lists newest customers first and flips to oldest first', async () => {
-      axios.get.mockResolvedValue({ data: mockCustomers });
+    test('lists newest customers first and can sort by oldest or account', async () => {
+      axios.get.mockResolvedValue({
+        data: [
+          {
+            ...mockCustomers[0],
+            _id: '659200000000000000000001',
+            accountNumber: 'A-1044',
+          },
+          {
+            ...mockCustomers[1],
+            _id: '677000000000000000000002',
+            accountNumber: 'A-1001',
+          },
+        ],
+      });
       renderWithRouter(<Customers />);
 
       await waitFor(() => {
-        expect(screen.getByRole('button', { name: 'Newest first' })).toBeInTheDocument();
+        expect(screen.getByLabelText('Sort')).toHaveValue('newest');
         expect(screen.getAllByText('Jane Smith').length).toBeGreaterThan(0);
       });
 
@@ -370,13 +383,12 @@ describe('Customers Component', () => {
       const names = () => within(directory).getAllByRole('heading', { level: 3 }).map((node) => node.textContent);
       expect(names()).toEqual(['Jane Smith', 'John Doe']);
 
-      await userEvent.click(screen.getByRole('button', { name: 'Newest first' }));
-      expect(screen.getByRole('button', { name: 'Oldest first' })).toBeInTheDocument();
+      await userEvent.selectOptions(screen.getByLabelText('Sort'), 'oldest');
       expect(names()).toEqual(['John Doe', 'Jane Smith']);
 
-      await userEvent.click(screen.getByRole('button', { name: 'Oldest first' }));
-      expect(screen.getByRole('button', { name: 'Newest first' })).toBeInTheDocument();
+      await userEvent.selectOptions(screen.getByLabelText('Sort'), 'account');
       expect(names()).toEqual(['Jane Smith', 'John Doe']);
+      expect(within(directory).getByText('Account: A-1001')).toBeInTheDocument();
     });
   });
 

@@ -9,6 +9,9 @@
  * Once it is on the shelf, more can still be added, and On hand can be set to the right count.
  * A part already in inventory can be added to this list. Paid is the shelf cost.
  * Price is that cost plus 30%.
+ * Brinks price list is a separate catalog under this page: import CSV, search,
+ * and add one SKU at a time to quick picks (paid retained when set; price +30%).
+ * On a quick pick, a Price checkbox can load the matching BHS dealer price.
  */
 import { useEffect, useState } from 'react';
 import axios from 'axios';
@@ -17,10 +20,17 @@ import FormStatus from './FormStatus';
 import QuickPickList from './QuickPickList';
 import SectionToggle from './SectionToggle';
 import {
+  decodeBrinksCsvBytes,
+  filterBrinksPriceList,
+  matchingBrinksPriceItem,
+  quickPickFromBrinksItem,
+} from '../../server/lib/brinksPriceList.js';
+import {
   inventoryAddForPick,
   inventoryOnQuickPickList,
   inventoryQuantityChange,
   inventoryRecordFromQuickPick,
+  matchingQuickPick,
   moveQuickPick,
   normalizeQuickPick,
   orderQuickPicks,
@@ -51,13 +61,59 @@ function pickName(pick) {
   return String(pick?.description || pick?.sku || 'this part').trim();
 }
 
-function PickFields({ name, values, onChange, idPrefix, accessibleName }) {
+/** Read CSV bytes; File.arrayBuffer is missing or flaky in some DOM/test environments. */
+async function readFileBytes(file) {
+  try {
+    if (file && typeof file.arrayBuffer === 'function') {
+      return new Uint8Array(await file.arrayBuffer());
+    }
+  } catch {
+    // Fall through to FileReader.
+  }
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(new Uint8Array(reader.result || []));
+    reader.onerror = () => reject(reader.error || new Error('Could not read CSV'));
+    reader.readAsArrayBuffer(file);
+  });
+}
+
+function PickFields({
+  name,
+  values,
+  onChange,
+  idPrefix,
+  accessibleName,
+  brinksItems = [],
+  useBhsPrice = false,
+  onUseBhsPrice,
+}) {
   const fields = [
     ['description', 'Description', 'text'],
     ['sku', 'SKU', 'text'],
     ['price', 'Price', 'number'],
     ['paid', 'Paid', 'number'],
   ];
+  const bhsLabel = accessibleName
+    ? accessibleName('useBhsPrice', 'Use BHS price')
+    : `Use BHS price for ${name}`;
+
+  const changeField = (key, value) => {
+    const next = { ...values, [key]: value };
+    onChange(key, value);
+    if (useBhsPrice && (key === 'sku' || key === 'description')) {
+      const match = matchingBrinksPriceItem(brinksItems, next);
+      if (match && match.bhsPrice != null) onChange('price', String(match.bhsPrice));
+    }
+  };
+
+  const toggleBhsPrice = (checked) => {
+    onUseBhsPrice?.(checked);
+    if (!checked) return;
+    const match = matchingBrinksPriceItem(brinksItems, values);
+    if (match && match.bhsPrice != null) onChange('price', String(match.bhsPrice));
+  };
+
   return (
     <div className="grid w-full gap-3 sm:grid-cols-2">
       {fields.map(([key, label, type]) => (
@@ -70,9 +126,21 @@ function PickFields({ name, values, onChange, idPrefix, accessibleName }) {
             min={type === 'number' ? '0' : undefined}
             step={type === 'number' ? '0.01' : undefined}
             value={values[key]}
-            onChange={(event) => onChange(key, event.target.value)}
+            onChange={(event) => changeField(key, event.target.value)}
             className="field"
           />
+          {key === 'price' && typeof onUseBhsPrice === 'function' ? (
+            <label className="mt-2 flex items-center gap-2 text-sm text-slate-700" htmlFor={`${idPrefix}-use-bhs-price`}>
+              <input
+                id={`${idPrefix}-use-bhs-price`}
+                type="checkbox"
+                aria-label={bhsLabel}
+                checked={useBhsPrice}
+                onChange={(event) => toggleBhsPrice(event.target.checked)}
+              />
+              Use BHS price
+            </label>
+          ) : null}
         </div>
       ))}
     </div>
@@ -82,8 +150,12 @@ function PickFields({ name, values, onChange, idPrefix, accessibleName }) {
 export default function QuickPicks() {
   const [picks, setPicks] = useState([]);
   const [inventoryItems, setInventoryItems] = useState([]);
+  const [brinksItems, setBrinksItems] = useState([]);
+  const [brinksQuery, setBrinksQuery] = useState('');
   const [drafts, setDrafts] = useState({});
   const [blank, setBlank] = useState(emptyFields);
+  const [blankUseBhsPrice, setBlankUseBhsPrice] = useState(false);
+  const [useBhsPriceById, setUseBhsPriceById] = useState({});
   const [addQty, setAddQty] = useState({});
   const [onHand, setOnHand] = useState({});
   const [loading, setLoading] = useState(true);
@@ -100,15 +172,17 @@ export default function QuickPicks() {
     let cancelled = false;
     (async () => {
       try {
-        const [pickRes, inventoryRes] = await Promise.all([
+        const [pickRes, inventoryRes, brinksRes] = await Promise.all([
           axios.get(`${API_BASE_URL}/api/quick-picks`, authHeaders()),
           axios.get(`${API_BASE_URL}/api/inventory`, authHeaders()),
+          axios.get(`${API_BASE_URL}/api/brinks-price-list`, authHeaders()),
         ]);
         if (cancelled) return;
         const list = orderQuickPicks(Array.isArray(pickRes.data) ? pickRes.data : (pickRes.data?.quickPicks || []));
         setPicks(list);
         setDrafts(Object.fromEntries(list.map((pick) => [pick._id, fieldsFrom(pick)])));
         setInventoryItems(Array.isArray(inventoryRes.data) ? inventoryRes.data : []);
+        setBrinksItems(Array.isArray(brinksRes.data?.items) ? brinksRes.data.items : []);
       } catch (err) {
         console.error('Error loading quick picks:', err);
         if (!cancelled) setStatus({ message: 'Failed to load quick picks.', tone: 'error' });
@@ -147,6 +221,7 @@ export default function QuickPicks() {
       const res = await axios.post(`${API_BASE_URL}/api/quick-picks`, blank, authHeaders());
       remember(res.data);
       setBlank(emptyFields());
+      setBlankUseBhsPrice(false);
     } catch (err) {
       setStatus({ message: err.response?.data?.msg || 'Failed to save quick pick', tone: 'error' });
     }
@@ -275,8 +350,73 @@ export default function QuickPicks() {
     }
   };
 
+  const importBrinksCsv = async (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    try {
+      event.target.value = '';
+    } catch {
+      // A file input can only be cleared to an empty string.
+    }
+    try {
+      const bytes = await readFileBytes(file);
+      const csv = decodeBrinksCsvBytes(bytes);
+      const res = await axios.post(
+        `${API_BASE_URL}/api/brinks-price-list/import`,
+        { csv },
+        authHeaders()
+      );
+      const items = Array.isArray(res.data?.items) ? res.data.items : [];
+      setBrinksItems(items);
+      const count = Number(res.data?.count) || items.length;
+      if (!count) {
+        setStatus({
+          message: 'No Brinks parts found in that CSV. Use Save As CSV (comma delimited) from the price list.',
+          tone: 'error',
+        });
+        return;
+      }
+      setStatus({
+        message: `Imported ${count} Brinks ${count === 1 ? 'part' : 'parts'}`,
+        tone: 'success',
+      });
+    } catch (err) {
+      setStatus({ message: err.response?.data?.msg || 'Failed to import Brinks CSV', tone: 'error' });
+    }
+  };
+
+  const deleteBrinksList = async () => {
+    if (!window.confirm('Delete the entire Brinks price list?')) return;
+    try {
+      await axios.delete(`${API_BASE_URL}/api/brinks-price-list`, authHeaders());
+      setBrinksItems([]);
+      setStatus({ message: 'Brinks price list deleted', tone: 'success' });
+    } catch (err) {
+      setStatus({ message: err.response?.data?.msg || 'Failed to delete Brinks list', tone: 'error' });
+    }
+  };
+
+  const addBrinksToQuickPick = async (item) => {
+    const existing = matchingQuickPick(picks, item);
+    const body = quickPickFromBrinksItem(item, existing);
+    const checked = normalizeQuickPick(body);
+    if (!checked.ok) {
+      setStatus({ message: checked.error, tone: 'error' });
+      return;
+    }
+    try {
+      const res = await axios.post(`${API_BASE_URL}/api/quick-picks`, body, authHeaders());
+      remember(res.data);
+    } catch (err) {
+      setStatus({ message: err.response?.data?.msg || 'Failed to save quick pick', tone: 'error' });
+    }
+  };
+
+  const visibleBrinks = filterBrinksPriceList(brinksItems, brinksQuery);
+  const brinksCountLabel = `${brinksItems.length} part${brinksItems.length === 1 ? '' : 's'} loaded`;
+
   return (
-    <div data-testid="quick-picks" className="mx-auto max-w-3xl p-4 text-slate-900 md:p-8">
+    <div data-testid="quick-picks" className="mx-auto max-w-6xl p-4 text-slate-900 md:p-6">
       <h1 className="mb-2 text-2xl font-bold md:text-3xl">Quick picks</h1>
       <p className="mb-6 text-slate-600">
         These parts are shared. A change here is what bids, jobs, and work orders offer.
@@ -300,7 +440,14 @@ export default function QuickPicks() {
             values={blank}
             onChange={(key, value) => setBlank((current) => ({ ...current, [key]: value }))}
             idPrefix="quick-pick-new"
-            accessibleName={(key, label) => `New ${key === 'sku' ? 'SKU' : label.toLowerCase()}`}
+            accessibleName={(key, label) => (
+              key === 'useBhsPrice'
+                ? 'Use BHS price for new part'
+                : `New ${key === 'sku' ? 'SKU' : label.toLowerCase()}`
+            )}
+            brinksItems={brinksItems}
+            useBhsPrice={blankUseBhsPrice}
+            onUseBhsPrice={setBlankUseBhsPrice}
           />
           <button type="submit" className="btn-primary text-sm">Add quick pick</button>
         </form>
@@ -380,6 +527,12 @@ export default function QuickPicks() {
                   values={values}
                   onChange={(key, value) => changeDraft(pick._id, key, value)}
                   idPrefix={`quick-pick-${pick._id}`}
+                  brinksItems={brinksItems}
+                  useBhsPrice={Boolean(useBhsPriceById[pick._id])}
+                  onUseBhsPrice={(checked) => setUseBhsPriceById((current) => ({
+                    ...current,
+                    [pick._id]: checked,
+                  }))}
                 />
                 <span className={cueClass}>{stock.cue}</span>
                 {counted.item ? (
@@ -438,6 +591,86 @@ export default function QuickPicks() {
           };
         }}
       </QuickPickList>
+      </SectionToggle>
+
+      <SectionToggle title="Brinks price list" className="mt-4">
+        <p className="mb-3 text-sm text-slate-600">
+          Import the Brinks dealer sheet as CSV. Re-import replaces this list.
+          Add one SKU at a time to quick picks. Paid stays when already set;
+          Price defaults to paid plus 30%. Use the Price checkbox on a quick pick
+          to load the matching BHS dealer price.
+        </p>
+        <div className="mb-3 flex flex-wrap items-center gap-3">
+          <label className="btn-secondary cursor-pointer text-sm">
+            Import CSV
+            <input
+              type="file"
+              accept=".csv,text/csv"
+              aria-label="Import Brinks CSV"
+              className="sr-only"
+              onChange={importBrinksCsv}
+            />
+          </label>
+          <button type="button" className="btn-danger text-sm" onClick={deleteBrinksList}>
+            Delete Brinks list
+          </button>
+          <span className="text-sm text-slate-600">{brinksCountLabel}</span>
+        </div>
+        <div className="mb-3">
+          <span className="field-label">Search</span>
+          <input
+            type="search"
+            aria-label="Search Brinks price list"
+            value={brinksQuery}
+            onChange={(event) => setBrinksQuery(event.target.value)}
+            className="field"
+            placeholder="SKU or description"
+          />
+        </div>
+        {visibleBrinks.length === 0 ? (
+          <p>{brinksItems.length === 0 ? 'No Brinks parts loaded yet.' : 'No matching Brinks parts.'}</p>
+        ) : (
+          <ul aria-label="Brinks price list" className="space-y-2">
+            {visibleBrinks.map((item) => {
+              const onList = Boolean(matchingQuickPick(picks, item));
+              const key = item._id || item.sku;
+              return (
+                <li
+                  key={key}
+                  data-on-quick-pick={onList ? 'true' : undefined}
+                  className={`grid grid-cols-1 gap-3 rounded-2xl border px-3 py-3 text-sm text-slate-800 shadow-md md:grid-cols-[minmax(0,1fr)_auto] md:items-start ${
+                    onList
+                      ? 'border-emerald-300 bg-emerald-50'
+                      : 'border-slate-200 bg-white'
+                  }`}
+                >
+                  <div className="min-w-0 space-y-1">
+                    <div className="font-semibold break-all">{item.sku}</div>
+                    {item.description ? (
+                      <div className="break-words text-slate-700">{item.description}</div>
+                    ) : null}
+                    <div className="text-slate-600">
+                      BHS $
+                      {Number(item.bhsPrice).toFixed(2)}
+                    </div>
+                    {onList ? (
+                      <div className="font-semibold text-emerald-800">On the quick pick list</div>
+                    ) : null}
+                  </div>
+                  <div data-testid="brinks-row-actions" className="md:justify-self-end">
+                    <button
+                      type="button"
+                      className="btn-primary w-full px-3 text-sm md:w-auto"
+                      onClick={() => addBrinksToQuickPick(item)}
+                    >
+                      Add to quick pick
+                    </button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
       </SectionToggle>
     </div>
   );

@@ -51,6 +51,10 @@ import { inventoryItemsFromBidLines, inventoryConflictMessage } from '../src/uti
 import { mergedInventoryFields } from '../src/utils/inventoryIdentity.js';
 import { supplierPriceLookupAccount } from '../src/utils/adiIntegration.js';
 import { matchingQuickPick, normalizeQuickPick, orderQuickPicks } from '../src/utils/quickPicks.js';
+import {
+  filterBrinksPriceList,
+  parseBrinksPriceCsv,
+} from './lib/brinksPriceList.js';
 import { normalizeCostCenterCode } from './lib/costCenters.js';
 import {
   DIRECT_LABOR_WORK_TYPES,
@@ -835,6 +839,16 @@ const quickPickSchema = new mongoose.Schema({
   updatedAt: { type: Date, default: Date.now },
 });
 const QuickPick = mongoose.model('QuickPick', quickPickSchema);
+
+// Brinks dealer price sheet. Separate from quick picks; import replaces the whole list.
+const brinksPriceItemSchema = new mongoose.Schema({
+  sku: { type: String, required: true, trim: true },
+  description: { type: String, default: '', trim: true },
+  bhsPrice: { type: Number, required: true },
+  manufacturer: { type: String, default: '', trim: true },
+  importedAt: { type: Date, default: Date.now },
+});
+const BrinksPriceItem = mongoose.model('BrinksPriceItem', brinksPriceItemSchema);
 
 /** Ledger of inventory qty changes (manual adjust, PO receive, job usage). */
 const inventoryMovementSchema = new mongoose.Schema({
@@ -4421,6 +4435,58 @@ app.delete('/api/quick-picks/:id', authMiddleware, async (req, res) => {
     res.json({ msg: 'Quick pick removed' });
   } catch (err) {
     console.error('Error removing quick pick:', err);
+    res.status(500).json({ msg: 'Server error', error: err.message });
+  }
+});
+
+app.get('/api/brinks-price-list', authMiddleware, async (req, res) => {
+  try {
+    const items = await BrinksPriceItem.find({}).sort({ sku: 1 }).lean();
+    res.json({ items: filterBrinksPriceList(items, req.query.q) });
+  } catch (err) {
+    console.error('Error listing Brinks price list:', err);
+    res.status(500).json({ msg: 'Server error', error: err.message });
+  }
+});
+
+app.post('/api/brinks-price-list/import', authMiddleware, async (req, res) => {
+  try {
+    let rows;
+    if (typeof req.body?.csv === 'string') {
+      const parsed = parseBrinksPriceCsv(req.body.csv);
+      if (parsed.error) return res.status(400).json({ msg: parsed.error });
+      rows = parsed.value;
+    } else if (Array.isArray(req.body?.rows)) {
+      rows = req.body.rows;
+    } else {
+      return res.status(400).json({ msg: 'Send csv text or rows to import' });
+    }
+    const importedAt = new Date();
+    const docs = rows
+      .map((row) => ({
+        sku: String(row?.sku || '').trim(),
+        description: String(row?.description || '').trim(),
+        bhsPrice: Number(row?.bhsPrice),
+        manufacturer: String(row?.manufacturer || '').trim(),
+        importedAt,
+      }))
+      .filter((row) => row.sku && Number.isFinite(row.bhsPrice) && row.bhsPrice >= 0);
+    await BrinksPriceItem.deleteMany({});
+    if (docs.length) await BrinksPriceItem.insertMany(docs);
+    const items = await BrinksPriceItem.find({}).sort({ sku: 1 }).lean();
+    res.json({ count: items.length, items });
+  } catch (err) {
+    console.error('Error importing Brinks price list:', err);
+    res.status(500).json({ msg: 'Server error', error: err.message });
+  }
+});
+
+app.delete('/api/brinks-price-list', authMiddleware, async (req, res) => {
+  try {
+    await BrinksPriceItem.deleteMany({});
+    res.json({ msg: 'Brinks price list deleted', count: 0, items: [] });
+  } catch (err) {
+    console.error('Error deleting Brinks price list:', err);
     res.status(500).json({ msg: 'Server error', error: err.message });
   }
 });
