@@ -66,9 +66,9 @@ const customer = {
   ],
 };
 
-async function renderPage() {
+async function renderPage(path = '/customers/c1') {
   const view = render(
-    <MemoryRouter initialEntries={['/customers/c1']}>
+    <MemoryRouter initialEntries={[path]}>
       <Routes>
         <Route path="/customers/:customerId/jobs/:jobId" element={<CustomerJobPage />} />
         <Route path="/customers/:customerId" element={<CustomerDetail />} />
@@ -967,6 +967,33 @@ describe('CustomerDetail', () => {
         }),
         expect.any(Object)
       );
+    });
+  });
+
+  test('opens every inventory line included in the jump', async () => {
+    axios.get.mockResolvedValue({
+      data: {
+        ...customer,
+        bids: [{
+          ...customer.bids[0],
+          markupPercent: 30,
+          lines: [
+            { _id: 'old', description: 'Camera', quantity: 1, estimate: 100 },
+            { _id: 'line-a', description: 'Switch', quantity: 1, paid: 180, estimate: 234 },
+            { _id: 'line-b', description: 'Relay', quantity: 2, paid: 22, estimate: 28.6 },
+          ],
+        }],
+      },
+    });
+    await renderPage('/customers/c1?bid=b1&line=line-a%2Cline-b');
+
+    const form = await screen.findByRole('form', { name: 'Bid' });
+    const jumped = within(form).getAllByTestId('jumped-bid-line');
+    expect(jumped).toHaveLength(2);
+    expect(within(jumped[0]).getByLabelText('Bid line description')).toHaveValue('Switch');
+    expect(within(jumped[1]).getByLabelText('Bid line description')).toHaveValue('Relay');
+    await waitFor(() => {
+      expect(document.getElementById('bid-line-qty-1')).toHaveFocus();
     });
   });
 

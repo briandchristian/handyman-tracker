@@ -27,6 +27,7 @@
  * The amount typed on a line with no quick pick is also Paid.
  * Markup % on the bid is the price the customer pays: cost plus that percent.
  * A part added from inventory stays on the shelf. Its cost and part number go on the bid.
+ * A jump from inventory opens that bid on every line added in this visit.
  * Each bid line can be removed. Removing the last one leaves a blank line.
  * Quoted amount starts as the sum of each line plus estimated hours times the
  * company hourly rate. A typed amount replaces that sum. Estimated hours and
@@ -47,7 +48,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { JOB_LABOR_WORK_TYPES, LABOR_WORK_TYPES } from '../constants/laborWorkTypes';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import axios from 'axios';
 import API_BASE_URL from '../config/api';
 import { PROJECT_WORK_TYPES, DEFAULT_PROJECT_WORK_TYPE } from '../constants/projectWorkTypes';
@@ -102,6 +103,7 @@ import {
   quotedAmountForBid,
 } from '../utils/bidDocument';
 import { sectionIsOpen, sectionToggleKey } from '../constants/sectionToggles';
+import { lineIdsFromSearch } from '../utils/bidLineJump';
 import { AlignedFormGrid, AlignedFormField } from './common/AlignedFormGrid';
 import SectionToggle from './SectionToggle';
 import FormStatus from './FormStatus';
@@ -165,7 +167,7 @@ const emptyLine = () => ({
   supplierId: '',
   inventoryItemId: '',
 });
-const emptyBidLine = () => ({ description: '', sku: '', quantity: '', paid: '', estimate: '' });
+const emptyBidLine = () => ({ description: '', sku: '', lineId: '', quantity: '', paid: '', estimate: '' });
 
 function emptyJob(customer) {
   const site = siteForNewJob(customer, customer?.serviceJobs || []);
@@ -298,6 +300,7 @@ function bidFromRecord(bid) {
     ? bid.lines.map((line) => priceBidLine({
       description: line.description || '',
       sku: line.sku || '',
+      lineId: line._id ? String(line._id) : '',
       quantity: line.quantity ?? '',
       paid: line.paid ?? '',
       estimate: line.estimate ?? '',
@@ -450,6 +453,11 @@ function JobSection({ title, children }) {
 export default function CustomerWork({ customer, onSaved, jobPage = null, initialSaveNotice = '' }) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const jumpBidId = searchParams.get('bid') || '';
+  const jumpLineKey = searchParams.get('line') || '';
+  const jumpLineIds = useMemo(() => lineIdsFromSearch(jumpLineKey), [jumpLineKey]);
+  const jumpBid = (customer?.bids || []).find((bid) => String(bid._id) === jumpBidId) || null;
   const editorSeed = useRef(undefined);
   if (editorSeed.current === undefined) {
     editorSeed.current = jobPage ? editorForPage(customer, jobPage) : null;
@@ -492,12 +500,31 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
   });
   const [timeError, setTimeError] = useState('');
 
-  const [bidEditor, setBidEditor] = useState(() => (
-    sectionIsOpen(sectionToggleKey(pathname, 'New bid')) ? 'new' : null
+  const [bidsOpen, setBidsOpen] = useState(() => (
+    Boolean(jumpBidId) || sectionIsOpen(sectionToggleKey(pathname, 'Bids'))
   ));
-  const [bidForm, setBidForm] = useState(emptyBid);
+  const [bidEditor, setBidEditor] = useState(() => (
+    jumpBid ? jumpBid._id : (sectionIsOpen(sectionToggleKey(pathname, 'New bid')) ? 'new' : null)
+  ));
+  const [bidForm, setBidForm] = useState(() => (jumpBid ? bidFromRecord(jumpBid) : emptyBid()));
   const [bidError, setBidError] = useState('');
   const [monitoringByBid, setMonitoringByBid] = useState({});
+  const jumpedFocus = useRef('');
+  const jumpedLineIds = useMemo(() => new Set(jumpLineIds), [jumpLineIds]);
+
+  useEffect(() => {
+    if (!jumpBidId || !jumpLineIds.length || String(bidEditor) !== String(jumpBidId)) return undefined;
+    const key = `${jumpBidId}:${jumpLineIds.join(',')}`;
+    if (jumpedFocus.current === key) return undefined;
+    const index = bidForm.lines.findIndex((line) => jumpedLineIds.has(String(line.lineId || '')));
+    if (index < 0) return undefined;
+    const lineId = bidForm.lines[index].lineId;
+    const row = lineId ? document.getElementById(`bid-line-${lineId}`) : null;
+    if (typeof row?.scrollIntoView === 'function') row.scrollIntoView({ block: 'center' });
+    document.getElementById(`bid-line-qty-${index}`)?.focus();
+    jumpedFocus.current = key;
+    return undefined;
+  }, [jumpBidId, jumpLineIds, jumpedLineIds, bidEditor, bidForm.lines]);
 
   useEffect(() => {
     if (!editingJobId || !customer?._id) return undefined;
@@ -1776,7 +1803,7 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
       ) : null}
 
       {jobPage ? null : (
-      <SectionToggle title="Bids">
+      <SectionToggle title="Bids" open={bidsOpen} onOpenChange={setBidsOpen}>
         <FormStatus message={bidNotice} tone="success" />
         {bids.length === 0 ? (
           <p className="text-slate-600">No bids yet. A bid can be declined without becoming a job.</p>
@@ -1995,8 +2022,15 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
             </QuickPickList>
             {bidForm.lines.map((line, index) => {
               const bidLine = bidLineTones(line);
+              const jumped = Boolean(line.lineId) && jumpedLineIds.has(String(line.lineId));
               return (
-              <AlignedFormGrid key={`bid-line-${index}`} className="mb-2">
+              <div
+                key={`bid-line-${line.lineId || index}`}
+                id={line.lineId ? `bid-line-${line.lineId}` : undefined}
+                data-testid={jumped ? 'jumped-bid-line' : undefined}
+                className={jumped ? 'mb-2 rounded-xl bg-emerald-50 p-2 ring-2 ring-emerald-500' : 'mb-2'}
+              >
+              <AlignedFormGrid>
                 <AlignedFormField label="Bid line description" htmlFor={`bid-line-desc-${index}`} className="col-span-12 md:col-span-6">
                   <input id={`bid-line-desc-${index}`} value={line.description} onChange={(event) => updateBidLine(index, 'description', event.target.value)} className={cuedCompact(bidLine.description)} />
                 </AlignedFormField>
@@ -2015,6 +2049,7 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
                   </button>
                 </div>
               </AlignedFormGrid>
+              </div>
               );
             })}
             <button

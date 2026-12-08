@@ -3,6 +3,7 @@
  */
 
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { clearBidLineJumps } from '../../utils/bidLineJump';
 import { BrowserRouter } from 'react-router-dom';
 import Inventory from '../Inventory';
 import axios from 'axios';
@@ -55,6 +56,7 @@ describe('Inventory Component - Phase 2C', () => {
   ];
 
   beforeEach(() => {
+    clearBidLineJumps();
     localStorage.setItem('token', 'test-token');
     jest.clearAllMocks();
     global.alert = jest.fn();
@@ -1237,5 +1239,76 @@ describe('Inventory Component - Phase 2C', () => {
         expect.any(Object)
       );
     });
+  });
+
+  test('keeps one jump for every part added onto the same bid', async () => {
+    axios.get.mockImplementation((url) => {
+      if (String(url).includes('/suppliers')) {
+        return Promise.resolve({ data: { suppliers: [], stats: {} } });
+      }
+      if (String(url).includes('/customers')) {
+        return Promise.resolve({
+          data: [{
+            _id: 'cust1',
+            name: 'Job Co',
+            accountNumber: 'A-1001',
+            bids: [{
+              _id: 'bid1',
+              name: 'Cameras',
+              quoteNumber: 'A-1001-B0001',
+              markupPercent: 30,
+            }],
+          }],
+        });
+      }
+      return Promise.resolve({ data: mockInventoryData });
+    });
+    axios.post
+      .mockResolvedValueOnce({
+        data: {
+          bid: { _id: 'bid1', lines: [{ _id: 'line-a', description: '2x4 Lumber' }] },
+          item: { currentStock: 50 },
+        },
+      })
+      .mockResolvedValueOnce({
+        data: {
+          bid: {
+            _id: 'bid1',
+            lines: [
+              { _id: 'line-a', description: '2x4 Lumber' },
+              { _id: 'line-b', description: 'Drywall Screws' },
+            ],
+          },
+          item: { currentStock: 5 },
+        },
+      });
+
+    render(<BrowserRouter><Inventory /></BrowserRouter>);
+
+    const addLumber = await screen.findAllByRole('button', { name: 'Add 2x4 Lumber to a bid' });
+    fireEvent.click(addLumber[0]);
+    let dialog = await screen.findByRole('dialog', { name: 'Add 2x4 Lumber to a bid' });
+    fireEvent.change(within(dialog).getByRole('combobox', { name: 'Bid' }), {
+      target: { value: 'cust1:bid1' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add to this bid' }));
+
+    expect(await screen.findByRole('link', { name: 'Jump to this bid line on Cameras' }))
+      .toHaveAttribute('href', '/customers/cust1?bid=bid1&line=line-a');
+
+    const addScrews = screen.getAllByRole('button', { name: 'Add Drywall Screws to a bid' });
+    fireEvent.click(addScrews[0]);
+    dialog = await screen.findByRole('dialog', { name: 'Add Drywall Screws to a bid' });
+    fireEvent.change(within(dialog).getByRole('combobox', { name: 'Bid' }), {
+      target: { value: 'cust1:bid1' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add to this bid' }));
+
+    const jump = await screen.findByRole('link', { name: 'Jump to these bid lines on Cameras' });
+    expect(jump).toHaveAttribute('href', '/customers/cust1?bid=bid1&line=line-a%2Cline-b');
+    const jumps = screen.getByRole('region', { name: 'Jump to bid lines' });
+    expect(jumps).toHaveTextContent('2x4 Lumber');
+    expect(jumps).toHaveTextContent('Drywall Screws');
+    expect(within(jumps).getAllByRole('link')).toHaveLength(1);
   });
 });

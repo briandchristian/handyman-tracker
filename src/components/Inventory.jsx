@@ -7,6 +7,13 @@ import { INVENTORY_CATEGORIES } from '../constants/inventoryCategories';
 import { findItemBySku, normalizeSkuCode } from '../utils/inventorySkuMatch';
 import { duplicateIdentityGroups, mergedInventoryFields } from '../utils/inventoryIdentity';
 import { bidsForInventory, filterJobs, jobsFromCustomers, serviceJobsForInventory } from '../utils/inventoryJobs';
+import {
+  bidLineJumpGroups,
+  bidLineJumpLabel,
+  bidLineJumpPath,
+  readBidLineJumps,
+  rememberBidLineJump,
+} from '../utils/bidLineJump';
 import { lineForInventoryOnJob } from '../../server/lib/inventoryJobLine.js';
 import { lineForInventoryOnBid } from '../../server/lib/inventoryBidLine.js';
 import { inventoryActivity } from '../utils/inventoryActivity';
@@ -48,6 +55,7 @@ export default function Inventory() {
   const [activity, setActivity] = useState(null);
   const [jobItem, setJobItem] = useState(null);
   const [bidItem, setBidItem] = useState(null);
+  const [bidJumps, setBidJumps] = useState(() => readBidLineJumps());
   const [saveNotice, setSaveNotice] = useState('');
 
   const categories = INVENTORY_CATEGORIES;
@@ -236,6 +244,21 @@ export default function Inventory() {
   return (
     <div className="p-4 md:p-6 text-black max-w-6xl mx-auto">
       <FormStatus message={saveNotice} tone="success" />
+      {bidLineJumpGroups(bidJumps).length > 0 ? (
+        <section aria-label="Jump to bid lines" className="sticky top-16 z-30 mb-4 rounded-lg border border-emerald-300 bg-emerald-50 p-4">
+          <p className="mb-2 text-sm text-slate-700">Add more parts from this list, then jump. Each bid keeps every part added to it.</p>
+          <div className="flex flex-col gap-3">
+            {bidLineJumpGroups(bidJumps).map((group) => (
+              <div key={`${group.customerId}:${group.bidId}`} className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                <p className="text-sm font-medium text-slate-900">{group.itemNames.join(', ')}</p>
+                <Link to={bidLineJumpPath(group.customerId, group.bidId, group.lineIds)} className="btn-primary text-sm">
+                  {bidLineJumpLabel(group)}
+                </Link>
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : null}
       {/* Header */}
       <div className="mb-6">
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 mb-4">
@@ -687,7 +710,11 @@ export default function Inventory() {
           item={bidItem}
           customers={customers}
           onClose={() => setBidItem(null)}
-          onSave={async (message) => {
+          onSave={async (result) => {
+            const message = typeof result === 'string' ? result : result?.message;
+            if (result && typeof result === 'object' && result.jump) {
+              setBidJumps(rememberBidLineJump(result.jump));
+            }
             setBidItem(null);
             if (message) setSaveNotice(message);
             await fetchInventory();
@@ -1493,17 +1520,29 @@ function AddToBidModal({ item, customers = [], onClose, onSave }) {
       return;
     }
     const [customerId, bidId] = bidKey.split(':');
+    const chosen = bidsForInventory(customers).find((bid) => bid.value === bidKey);
     setSaving(true);
     setError('');
     try {
-      await axios.post(`${API_BASE_URL}/api/inventory/${item._id}/add-to-bid`, {
+      const saved = await axios.post(`${API_BASE_URL}/api/inventory/${item._id}/add-to-bid`, {
         customerId,
         bidId,
         quantity: Number(quantity),
       }, {
         headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
       });
-      await onSave('Part added to the bid');
+      const savedLines = Array.isArray(saved.data?.bid?.lines) ? saved.data.bid.lines : [];
+      const addedLine = savedLines[savedLines.length - 1];
+      await onSave({
+        message: 'Part added to the bid',
+        jump: {
+          customerId,
+          bidId,
+          lineId: addedLine?._id ? String(addedLine._id) : '',
+          bidName: chosen?.bidName || saved.data?.bid?.name || 'this bid',
+          itemName: item.name || addedLine?.description || 'this part',
+        },
+      });
     } catch (err) {
       setError(err.response?.data?.msg || 'Failed to add this part to the bid');
       setSaving(false);
