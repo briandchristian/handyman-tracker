@@ -23,6 +23,7 @@ import {
 import { AlignedFormGrid, AlignedFormField } from './common/AlignedFormGrid';
 import SectionToggle from './SectionToggle';
 import FormStatus from './FormStatus';
+import TennesseeSalesTax from './TennesseeSalesTax';
 
 function amountFieldClass(job, field, amount) {
   const missing = Array.isArray(job?.missingFields) && job.missingFields.includes(field);
@@ -67,6 +68,7 @@ export default function Accounting() {
   const [from, setFrom] = useState(initialRange.from);
   const [to, setTo] = useState(initialRange.to);
   const [summary, setSummary] = useState(null);
+  const [salesTax, setSalesTax] = useState(null);
   const [error, setError] = useState('');
   const [costCenters, setCostCenters] = useState(COST_CENTERS);
   const [customers, setCustomers] = useState([]);
@@ -150,10 +152,22 @@ export default function Accounting() {
     }
   };
 
+  const loadSalesTax = async (range = { from, to }) => {
+    try {
+      const res = await axios.get(
+        `${API_BASE_URL}/api/accounting/tennessee-sales-tax${rangeQuery(range)}`,
+        authHeaders()
+      );
+      setSalesTax(res.data?.kind === 'tennessee-sales-tax' ? res.data : null);
+    } catch {
+      setSalesTax(null);
+    }
+  };
+
   const loadPeriod = async (range = { from, to }) => {
     const tasks = [loadLedger(range)];
     if (localStorage.getItem('userRole') !== 'staff') {
-      tasks.push(loadSummary(range), loadChecking());
+      tasks.push(loadSummary(range), loadChecking(), loadSalesTax(range));
     }
     await Promise.all(tasks);
   };
@@ -600,10 +614,13 @@ export default function Accounting() {
           </p>
         </div>
         <div className="card-surface p-4">
-          <p className="text-sm text-slate-600">Tax collected</p>
+          <p className="text-sm text-slate-600">Tax on billed jobs</p>
           <p className="text-2xl font-bold">{money(summary.taxCollected)}</p>
+          <p className="text-sm text-slate-600 mt-1">All dates. The monthly Tennessee return is below.</p>
         </div>
       </div>
+
+      <TennesseeSalesTax report={salesTax} />
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-6">
         <div className="card-surface p-4">

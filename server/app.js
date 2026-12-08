@@ -33,6 +33,7 @@ import {
   reconcileCount,
 } from './lib/inventoryStock.js';
 import { buildAccountingSummary, serviceJobForAccounting } from './lib/accountingSummary.js';
+import { buildTennesseeSalesTax, salesFromCustomers } from './lib/tennesseeSalesTax.js';
 import { categorizeCheckingLine, inventoryReleaseError, noteOnCheckingLine, parseCheckingCsv, planCheckingImport } from './lib/checkingImport.js';
 import { subcontractorJobForAccounting, syncPartLines } from './lib/jobParts.js';
 import { stockStillOwed, syncServiceJobInventory } from './lib/jobLineInventory.js';
@@ -5024,6 +5025,20 @@ async function attachWorkerPayRates(orders) {
   });
   return list;
 }
+
+app.get('/api/accounting/tennessee-sales-tax', authMiddleware, adminMiddleware, async (req, res) => {
+  try {
+    const customers = await Customer.find({}).lean();
+    res.json(buildTennesseeSalesTax({
+      jobs: salesFromCustomers(customers),
+      from: req.query.from || null,
+      to: req.query.to || null,
+    }));
+  } catch (err) {
+    console.error('Error building Tennessee sales tax:', err);
+    res.status(500).json({ msg: 'Server error', error: err.message });
+  }
+});
 
 app.get('/api/accounting/summary', authMiddleware, adminMiddleware, async (req, res) => {
   try {

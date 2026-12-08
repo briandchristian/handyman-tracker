@@ -6,15 +6,15 @@
  * the schedule, completion, installation history, fuel and consumables,
  * the checking account, and the accounting totals.
  *
- * Worksheet (tax rate 9.25%). Labor and travel are not taxed.
+ * Worksheet (tax rate 9.25%). Taxable parts, labor, and travel are taxed.
  *   Dome camera     2 × $180 sell / $95 cost
  *   Alarm panel     1 × $420 sell / $210 cost
  *   County permit   1 × $25, not taxable, no inventory
  *   Wire connectors 1 × $12 sell / $4.50 cost, drawn from the shelf
  *   Labor           3.5 h × $85 = $297.50
  *   Travel charge   $35 (this is the customer's trip fee, not the fuel receipt)
- *   Sales tax       9.25% of $792 = $73.26
- *   Amount due      $1,222.76
+ *   Sales tax       9.25% of $1,124.50 = $104.02
+ *   Amount due      $1,253.52
  *   Fuel receipt    $28.40 on the job, then matched to the bank withdrawal
  *   Consumables     $6.75 on the job, then matched to the bank withdrawal
  *   Shop fuel       $15.00 on the checking account only, not this job
@@ -297,8 +297,8 @@ describe('customer job from bid through reconciled books', () => {
       laborPay: 297.5,
       travelPay: 35,
       linesTotal: 805,
-      tax: 72.15,
-      amountDue: 1209.65,
+      tax: 102.91,
+      amountDue: 1240.41,
     });
     expect(scheduled.body.chargeLines.find((line) => line.description === 'County permit').taxable).toBe(false);
 
@@ -327,10 +327,10 @@ describe('customer job from bid through reconciled books', () => {
     expect(added.body.item.currentStock).toBe(4);
     expect(added.body.job).toMatchObject({
       linesTotal: 817,
-      tax: 73.26,
+      tax: 104.02,
       laborPay: 297.5,
       travelPay: 35,
-      amountDue: 1222.76,
+      amountDue: 1253.52,
     });
 
     const note = await request(app())
@@ -380,8 +380,8 @@ describe('customer job from bid through reconciled books', () => {
     expect(completed.status).toBe(200);
     expect(completed.body).toMatchObject({
       status: 'completed',
-      amountDue: 1222.76,
-      tax: 73.26,
+      amountDue: 1253.52,
+      tax: 104.02,
       paidAmount: null,
       variance: null,
     });
@@ -438,7 +438,7 @@ describe('customer job from bid through reconciled books', () => {
       .get(`/api/customers/${customerId}`)
       .set(auth());
     const finishedTicket = stillDue.body.serviceJobs.find((job) => String(job._id) === String(jobId));
-    expect(finishedTicket.amountDue).toBe(1222.76);
+    expect(finishedTicket.amountDue).toBe(1253.52);
     expect(stillDue.body.people).toEqual(
       expect.arrayContaining([expect.objectContaining({ name: 'Ruth Hale', role: 'Manager' })])
     );
@@ -476,7 +476,7 @@ describe('customer job from bid through reconciled books', () => {
       '2026-11-04,PILOT TRAVEL CENTER fuel,-28.40,1201',
       '2026-11-04,HOME DEPOT consumables,-6.75,1202',
       `${payDay},HARBOR ELECTRIC payment,-450.00,1203`,
-      '2026-11-10,MAPLE RIDGE HOA payment,1222.76,1204',
+      '2026-11-10,MAPLE RIDGE HOA payment,1253.52,1204',
       '2026-11-05,SHELL shop fuel,-15.00,1205',
     ].join('\n');
     const imported = await request(app())
@@ -534,7 +534,7 @@ describe('customer job from bid through reconciled books', () => {
         scheduledDate: '2026-11-02',
         completedDate: '2026-11-04',
         paidDate: '2026-11-10',
-        paidAmount: 1222.76,
+        paidAmount: 1253.52,
         planId,
         bidId,
         taxRate: 9.25,
@@ -546,10 +546,10 @@ describe('customer job from bid through reconciled books', () => {
     expect(collected.status).toBe(200);
     expect(collected.body).toMatchObject({
       status: 'paid',
-      amountDue: 1222.76,
-      paidAmount: 1222.76,
+      amountDue: 1253.52,
+      paidAmount: 1253.52,
       variance: 0,
-      tax: 73.26,
+      tax: 104.02,
     });
     expect(serviceJobFieldTones(collected.body, { timeEntryCount: 0 })).toEqual({
       name: 'done',
@@ -579,21 +579,21 @@ describe('customer job from bid through reconciled books', () => {
       status: 'Billed',
       workType: 'installation',
       quoted: 780,
-      billed: 1222.76,
-      paid: 1222.76,
+      billed: 1253.52,
+      paid: 1253.52,
       balance: 0,
       partsSold: 792,
       materialCost: 404.5,
       laborCost: 0,
       directExpenseCost: 35.15,
       jobCost: 439.65,
-      profit: 818.26,
-      contribution: 783.11,
-      tax: 73.26,
+      profit: 849.02,
+      contribution: 813.87,
+      tax: 104.02,
     });
-    expect(books.body.ar).toEqual({ billed: 1222.76, paid: 1222.76, balance: 0 });
+    expect(books.body.ar).toEqual({ billed: 1253.52, paid: 1253.52, balance: 0 });
     expect(books.body.ap).toEqual({ receivedUnpaid: 0, paid: 450, balance: 0 });
-    expect(books.body.taxCollected).toBe(73.26);
+    expect(books.body.taxCollected).toBe(104.02);
     expect(books.body.direct).toMatchObject({
       materials: 404.5,
       labor: 0,
@@ -605,12 +605,12 @@ describe('customer job from bid through reconciled books', () => {
       expect.objectContaining({ code: 'FUEL', expenses: 15, total: 15 }),
     ]);
     expect(books.body.period).toMatchObject({
-      revenue: 1222.76,
+      revenue: 1253.52,
       otherIncome: 0,
       subcontractorIncome: 0,
       sales: 0,
       cogs: 0,
-      contribution: 783.11,
+      contribution: 813.87,
       overheadRateOnCost: 0.03,
     });
     expect(books.body.checking).toEqual({ uncategorized: 0, suggested: 0 });

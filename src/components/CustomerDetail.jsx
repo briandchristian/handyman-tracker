@@ -180,6 +180,7 @@ export default function CustomerDetail() {
                   onChange={(e) => setContact({ ...contact, taxExempt: e.target.checked })}
                   className="h-5 w-5"
                 />
+                <p className="mt-1 text-xs text-slate-600">No sales tax on the bill. Real-property work still owes use tax on the material cost.</p>
               </AlignedFormField>
             </AlignedFormGrid>
             <div className="flex gap-2">

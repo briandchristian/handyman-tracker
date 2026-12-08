@@ -6,9 +6,17 @@
 
 const CALENDAR_DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
 
-/** Keep a YYYY-MM-DD string as-is. Empty or partial values are ignored. */
+/**
+ * Keep a YYYY-MM-DD string as-is. Empty or partial values are ignored.
+ * A saved Date uses its UTC day, the same day the job form shows.
+ * String(date) is a local sentence and is not a calendar day.
+ */
 export function asCalendarDay(value) {
   if (value == null || value === '') return '';
+  if (value instanceof Date) {
+    if (Number.isNaN(value.getTime())) return '';
+    return value.toISOString().slice(0, 10);
+  }
   const raw = String(value).trim();
   const exact = raw.match(CALENDAR_DAY);
   if (exact) {

@@ -1,7 +1,8 @@
 /**
  * Customer jobs are single tickets with charge lines, opened like a work order.
- * Amount due is hours × rate + travel + charge lines + sales tax on taxable lines.
- * Hours and travel are not taxed. Balance for a customer is amount due minus what they paid.
+ * Amount due is hours × rate + travel + charge lines + sales tax.
+ * Tennessee repair tax covers taxable lines, hours, and travel. A line marked off stays out.
+ * Balance for a customer is amount due minus what they paid.
  * A bid is a quote with its own total. A project only groups tickets.
  */
 
@@ -191,7 +192,7 @@ describe('customer job tickets', () => {
     expect(totals.amountDue).toBe(500);
   });
 
-  test('adds sales tax on taxable lines and leaves labor and travel untaxed', () => {
+  test('taxes taxable lines, labor, and travel, and leaves a marked-off line out', () => {
     const totals = computeServiceJobTotals({
       hoursWorked: 2,
       hourlyRate: 50,
@@ -199,15 +200,15 @@ describe('customer job tickets', () => {
       taxRate: 10,
       chargeLines: [
         { description: 'Keypad', quantity: 1, price: 85 },
-        { description: 'Trip labor', quantity: 1, price: 40, taxable: false },
+        { description: 'Permit', quantity: 1, price: 40, taxable: false },
       ],
     });
     expect(totals.linesTotal).toBe(125);
-    expect(totals.taxableTotal).toBe(85);
-    expect(totals.tax).toBe(8.5);
+    expect(totals.taxableTotal).toBe(195);
+    expect(totals.tax).toBe(19.5);
     expect(totals.taxRate).toBe(10);
     expect(totals.laborPay).toBe(100);
-    expect(totals.amountDue).toBe(243.5);
+    expect(totals.amountDue).toBe(254.5);
   });
 
   test('stores a tax rate and keeps a line out of the tax', () => {

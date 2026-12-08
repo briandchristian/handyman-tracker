@@ -335,7 +335,7 @@ describe('Accounting', () => {
 
     expect(await screen.findByText('Accounts receivable')).toBeInTheDocument();
     expect(screen.getByText('Accounts payable')).toBeInTheDocument();
-    expect(screen.getByText('Tax collected')).toBeInTheDocument();
+    expect(screen.getByText('Tax on billed jobs')).toBeInTheDocument();
     expect(screen.getByText('Jane')).toBeInTheDocument();
     expect(screen.getByText('Alarm')).toBeInTheDocument();
     expect(screen.getAllByText('$160.00').length).toBeGreaterThan(0);

@@ -31,7 +31,7 @@
  * The money panel shows lines, labor, travel, tax, amount due, quoted, cost so far, received, and balance.
  * A partial receipt is a deposit. The job stays open until the balance is received.
  * While the job is scheduled, accounting counts part prices only. A payment counts the full bill.
- * Tax is a percent on taxable lines. Hours and travel are not taxed.
+ * Tax is a percent on taxable lines, hours, and travel.
  * Billable hours can be typed on the job, or come from the time log.
  * A wrong time-log row can be removed so the hours can be entered again.
  * The same panel is at the top of the job page and scrolls with the form.
@@ -40,7 +40,7 @@
  * Unsaved lines stay in this browser tab until Save, Discard, or sign-out.
  * Opening another job asks first when this one still has unsaved lines.
  * On a phone each money figure uses the full width so Amount due is not cut off.
- * A line can be left out of the tax.
+ * A line marked off stays out of the tax. Hours and travel stay in.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { JOB_LABOR_WORK_TYPES, LABOR_WORK_TYPES } from '../constants/laborWorkTypes';
@@ -401,6 +401,7 @@ function JobMoneyPanel({
         <div className="mt-4 grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-3">
           <JobField label="Tax rate (%)" htmlFor="job-tax-rate">
             <input id="job-tax-rate" type="number" min="0" step="0.01" value={taxRate} onChange={(event) => onTaxRate(event.target.value)} className={`${withFieldTone(taxRateTone)} min-w-0 max-w-full`} />
+            <p className="mt-1 text-xs text-slate-600">Taxable parts, labor, and travel. A 2.75% Tennessee city is 9.75%.</p>
           </JobField>
           <JobField label="Received" htmlFor="job-paid">
             <input id="job-paid" type="number" min="0" step="0.01" value={paidAmount} onChange={(event) => onPaid(event.target.value)} className={`${withFieldTone(receivedTone)} min-w-0 max-w-full`} />

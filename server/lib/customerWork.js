@@ -4,8 +4,9 @@
  * Keep in inventory purchases the line onto the shelf. Use on this job purchases it and then uses it.
  * The supplier is who the part was bought from. A price alone stays a charge.
  * Amount due is hours × rate + travel + line prices + sales tax.
- * Sales tax is the job's tax rate on taxable lines. Hours and travel are not taxed.
- * Tax rate stays unset until a rate or tax-exempt zero is chosen.
+ * Sales tax is the job's tax rate on taxable lines, hours, and travel.
+ * A Tennessee repair of tangible personal property taxes parts, labor, and mileage.
+ * A line marked off stays out. Tax rate stays unset until a rate or tax-exempt zero is chosen.
  * A line is taxable unless it is marked off. Balance is amount due minus what the customer paid.
  * A bid is a separate quote until it is imported into a job. A project only groups tickets.
  * A quoted amount entered by hand is kept. With none, the quote is the line total
@@ -144,7 +145,7 @@ function lineIsTaxable(line) {
   return line?.taxable !== false;
 }
 
-/** Sales tax uses line charges that are still taxable. Hours and travel stay out. */
+/** Sales tax uses line charges that are still taxable. Hours and travel are added in the job total. */
 export function taxableLinesTotal(lines = []) {
   return money((Array.isArray(lines) ? lines : []).filter(lineIsTaxable).reduce((sum, line) => sum + chargeLineTotal(line), 0));
 }
@@ -253,7 +254,7 @@ export function computeServiceJobTotals({ hoursWorked, hourlyRate, travelPay, ch
   const labor = laborPay({ hoursWorked, hourlyRate });
   const travel = asNonNegative(travelPay);
   const charges = linesTotal(lines);
-  const taxable = taxableLinesTotal(lines);
+  const taxable = money(taxableLinesTotal(lines) + labor + travel);
   const lineCost = partPaidTotal(lines);
   const rate = asNonNegative(taxRate);
   const tax = money(taxable * (rate / 100));

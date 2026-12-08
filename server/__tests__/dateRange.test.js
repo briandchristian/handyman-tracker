@@ -27,6 +27,7 @@ describe('dateRange', () => {
     })();
     expect(asCalendarDay('2026-01-15')).not.toBe(shiftedThroughDate === '2026-01-14' ? '2026-01-14' : 'shifted');
     expect(asCalendarDay('2026-01-15')).toBe('2026-01-15');
+    expect(asCalendarDay(new Date('2026-12-04T00:00:00.000Z'))).toBe('2026-12-04');
   });
 
   test('currentMonthRange uses the local calendar month, not UTC toISOString', () => {
