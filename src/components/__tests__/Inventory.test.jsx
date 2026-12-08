@@ -1133,6 +1133,50 @@ describe('Inventory Component - Phase 2C', () => {
     expect(screen.queryByRole('region', { name: 'Price history' })).not.toBeInTheDocument();
   });
 
+  test('deletes an inventory item after confirmation', async () => {
+    let inventoryCalls = 0;
+    axios.get.mockImplementation((url) => {
+      if (String(url).includes('/suppliers')) return Promise.resolve({ data: { suppliers: [] } });
+      if (String(url).includes('/customers')) return Promise.resolve({ data: [] });
+      inventoryCalls += 1;
+      const data = inventoryCalls === 1
+        ? mockInventoryData
+        : mockInventoryData.filter((item) => item._id !== 'item3');
+      return Promise.resolve({ data });
+    });
+    axios.delete.mockResolvedValue({ data: { msg: 'Inventory item deleted' } });
+    window.confirm = jest.fn(() => true);
+
+    render(<BrowserRouter><Inventory /></BrowserRouter>);
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Delete Paint Primer' }))[0]);
+
+    expect(window.confirm).toHaveBeenCalledWith('Delete Paint Primer?');
+    await waitFor(() => {
+      expect(axios.delete).toHaveBeenCalledWith(
+        expect.stringContaining('/api/inventory/item3'),
+        expect.objectContaining({
+          headers: expect.objectContaining({ Authorization: 'Bearer test-token' }),
+        })
+      );
+    });
+    await waitFor(() => {
+      expect(screen.queryByText('Paint Primer')).not.toBeInTheDocument();
+      expect(screen.getAllByText('2x4 Lumber').length).toBeGreaterThan(0);
+    });
+  });
+
+  test('keeps the inventory item when delete is cancelled', async () => {
+    axios.delete.mockResolvedValue({ data: {} });
+    window.confirm = jest.fn(() => false);
+
+    render(<BrowserRouter><Inventory /></BrowserRouter>);
+    fireEvent.click((await screen.findAllByRole('button', { name: 'Delete 2x4 Lumber' }))[0]);
+
+    expect(window.confirm).toHaveBeenCalledWith('Delete 2x4 Lumber? 50 each will leave the shelf.');
+    expect(axios.delete).not.toHaveBeenCalled();
+    expect(screen.getAllByText('2x4 Lumber').length).toBeGreaterThan(0);
+  });
+
   test('merges a barcode row with the same product stored as a supplier part', async () => {
     const rows = [
       {

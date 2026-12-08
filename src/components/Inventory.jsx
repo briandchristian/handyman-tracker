@@ -183,6 +183,29 @@ export default function Inventory() {
     setShowAdjustModal(true);
   };
 
+  /**
+   * Delete removes the shelf record and its stock history.
+   * Stock still on hand is named in the confirmation. Cancelling leaves the item.
+   */
+  const deleteItem = async (item) => {
+    const stock = Number(item.currentStock) || 0;
+    const unit = item.unit || 'each';
+    const stockNote = stock > 0 ? ` ${stock} ${unit} will leave the shelf.` : '';
+    if (!window.confirm(`Delete ${item.name}?${stockNote}`)) return;
+    try {
+      await axios.delete(`${API_BASE_URL}/api/inventory/${item._id}`, {
+        headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
+      });
+      if (activityItem?._id === item._id) {
+        setActivityItem(null);
+        setActivity(null);
+      }
+      await fetchInventory();
+    } catch (err) {
+      alert(err.response?.data?.msg || 'Failed to delete this inventory item');
+    }
+  };
+
   const openActivity = async (item) => {
     setActivityItem(item);
     setActivity(null);
@@ -541,6 +564,14 @@ export default function Inventory() {
                       >
                         Add to bid
                       </button>
+                      <button
+                        type="button"
+                        aria-label={`Delete ${item.name}`}
+                        onClick={() => deleteItem(item)}
+                        className="mt-2 w-full border border-red-300 bg-white text-red-800 text-center py-3 rounded font-medium"
+                      >
+                        Delete
+                      </button>
                     </div>
                   </div>
                 );
@@ -636,6 +667,14 @@ export default function Inventory() {
                               className="text-slate-800 hover:text-slate-950 text-sm font-medium"
                             >
                               Add to bid
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`Delete ${item.name}`}
+                              onClick={() => deleteItem(item)}
+                              className="text-red-700 hover:text-red-900 text-sm font-medium"
+                            >
+                              Delete
                             </button>
                           </div>
                         </td>
