@@ -4078,6 +4078,7 @@ app.post('/api/inventory', authMiddleware, async (req, res) => {
     await ensureUniqueInventorySku(data.sku);
     if (data.sku == null) delete data.sku;
     const item = new InventoryItem(data);
+    if (req.body.adiQuote) item.adiQuote = adiQuoteFromBody(req.body.adiQuote);
     await item.save();
     await item.populate('preferredSupplier', 'name adiAccount');
     await recordActivity(req, {

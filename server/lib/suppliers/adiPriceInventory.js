@@ -7,11 +7,17 @@ import { buildAdiAuthHeaders } from './adiAuth.js';
  *
  * Endpoint from ADI docs:
  * POST /adi/api/v1/PriceAndInventory/PriceAndInventoryDetails
+ * The documented reply has price and stock. A description is kept when ADI sends one.
  */
 export const ADI_PRICE_AND_INVENTORY_PATH =
   'https://api.adiglobal.com/adi/api/v1/PriceAndInventory/PriceAndInventoryDetails';
 
 const isBlank = (value) => value === undefined || value === null || String(value).trim() === '';
+
+const itemDescription = (item = {}) => {
+  const value = item.ItemDescription ?? item.Description ?? item.ItemDesc ?? item.ProductDescription ?? '';
+  return String(value).trim();
+};
 
 const validateItemList = (itemList) => {
   if (!Array.isArray(itemList) || itemList.length === 0) {
@@ -60,6 +66,7 @@ export const normalizeAdiPriceAndInventoryResponse = (response = {}) => ({
         SaleStartDate: item.SaleStartDate ?? item.ItemSaleStartDate ?? '',
         SaleEndDate: item.SaleEndDate ?? item.ItemSaleEndDate ?? '',
         NationalInventory: item.NationalInventory ?? item.ItemNationalInventory ?? '',
+        ItemDescription: itemDescription(item),
         ReturnCode: item.ReturnCode ?? '',
         ReturnMessage: item.ReturnMessage ?? '',
       }))

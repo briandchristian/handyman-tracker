@@ -8,6 +8,9 @@
  * Current Status follows that last check. A successful return keeps Place order from sending the same PO again.
  * ADI inventory items can be priced from the same price call. A failed quote
  * keeps the saved unit price and the item description.
+ * A price check can add the part to inventory. The description is the name
+ * when ADI sends one. The part number is the name when they do not.
+ * The checked quantity is not stock. A new row starts at zero.
  */
 
 const text = (value) => (value == null ? '' : String(value).trim());
@@ -544,6 +547,40 @@ export function formatPriceChangePercent(percent) {
   if (value > 0) return `+${body}%`;
   if (value < 0) return `-${body}%`;
   return `${body}%`;
+}
+
+/** Description from a price reply, including the names ADI uses besides ItemDescription. */
+export function adiItemDescription(line = {}) {
+  return text(line.ItemDescription)
+    || text(line.Description)
+    || text(line.ItemDesc)
+    || text(line.ProductDescription);
+}
+
+/**
+ * A checked ADI part becomes an inventory row.
+ * The shelf quantity stays zero. The price is the cost.
+ */
+export function inventoryRecordFromAdiPrice(line = {}, supplierId = '') {
+  const itemNumber = adiItemNumberFromSku(line.ItemNumber);
+  const description = adiItemDescription(line);
+  const update = inventoryUpdateFromAdiQuote(
+    { description, sku: itemNumber, lastPrice: 0 },
+    line
+  );
+  return {
+    name: description || itemNumber,
+    sku: itemNumber,
+    supplierPartNumber: itemNumber,
+    description,
+    currentStock: 0,
+    unit: 'each',
+    parLevel: 0,
+    lastPrice: update.lastPrice,
+    autoReorder: false,
+    preferredSupplier: supplierId || null,
+    adiQuote: update.adiQuote,
+  };
 }
 
 export function inventoryUpdateFromAdiQuote(item, quote = {}) {

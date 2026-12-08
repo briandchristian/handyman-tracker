@@ -121,8 +121,21 @@ describe('ADI Price and Inventory client', () => {
       SaleStartDate: '01/01/2026',
       SaleEndDate: '01/31/2026',
       NationalInventory: 'US',
+      ItemDescription: '',
       ReturnCode: '00',
       ReturnMessage: '',
     });
+  });
+
+  test('keeps a part description when ADI sends one', () => {
+    const fromName = normalizeAdiPriceAndInventoryResponse({
+      ItemList: [{ ItemNumber: '3W-MX922', ItemDescription: ' Door contact ' }],
+    });
+    expect(fromName.ItemList[0].ItemDescription).toBe('Door contact');
+
+    const fromAlias = normalizeAdiPriceAndInventoryResponse({
+      ItemList: [{ ItemNumber: '3W-MX922', Description: 'Relay' }],
+    });
+    expect(fromAlias.ItemList[0].ItemDescription).toBe('Relay');
   });
 });

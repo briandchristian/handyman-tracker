@@ -178,6 +178,34 @@ describe('POST /api/inventory', () => {
     expect(res.body.msg).toMatch(/negative/i);
   });
 
+  test('stores the ADI quote when a price check adds the part', async () => {
+    const res = await request(app)
+      .post('/api/inventory')
+      .set(auth())
+      .send({
+        name: 'Door contact',
+        sku: '3W-MX922',
+        supplierPartNumber: '3W-MX922',
+        description: 'Door contact',
+        currentStock: 0,
+        lastPrice: 28,
+        adiQuote: {
+          itemNumber: '3W-MX922',
+          itemPrice: '28.00',
+          allowedToBuy: 'Y',
+          nationalInventory: '12',
+        },
+      });
+
+    expect(res.status).toBe(201);
+    expect(res.body.adiQuote).toMatchObject({
+      itemNumber: '3W-MX922',
+      itemPrice: '28.00',
+      allowedToBuy: 'Y',
+      nationalInventory: '12',
+    });
+  });
+
   test('rejects a duplicate SKU', async () => {
     await request(app).post('/api/inventory').set(auth()).send({ name: 'A', sku: 'DUP-1' });
     const res = await request(app)

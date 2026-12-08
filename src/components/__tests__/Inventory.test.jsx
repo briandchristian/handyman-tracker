@@ -437,6 +437,68 @@ describe('Inventory Component - Phase 2C', () => {
     );
   });
 
+  test('adds a priced ADI part to inventory and shows the description', async () => {
+    axios.get.mockImplementation((url) => {
+      if (String(url).includes('/suppliers')) {
+        return Promise.resolve({
+          data: {
+            suppliers: [
+              { _id: 'sup-adi', name: 'ADI', adiAccount: { customerNumber: '451278', customerSuffix: '000' } },
+            ],
+          },
+        });
+      }
+      if (String(url).includes('/customers')) return Promise.resolve({ data: [] });
+      return Promise.resolve({ data: mockInventoryData });
+    });
+    axios.post.mockImplementation((url) => {
+      if (String(url).includes('/price-inventory')) {
+        return Promise.resolve({
+          data: {
+            ItemList: [{
+              ItemNumber: '3W-MX922',
+              ItemPrice: '28.00',
+              ItemDescription: 'Door contact',
+              AllowedToBuy: 'Y',
+              NationalInventory: '12',
+            }],
+          },
+        });
+      }
+      if (String(url).includes('/api/inventory')) {
+        return Promise.resolve({ data: { _id: 'new-adi', name: 'Door contact' } });
+      }
+      return Promise.resolve({ data: {} });
+    });
+
+    render(<BrowserRouter><Inventory /></BrowserRouter>);
+    const priceCheck = await screen.findByRole('region', { name: 'Check a part price' });
+    fireEvent.click(within(priceCheck).getByRole('button', { name: 'Check a part price' }));
+    fireEvent.change(within(priceCheck).getByLabelText('Part number'), { target: { value: '3W-MX922' } });
+    fireEvent.change(within(priceCheck).getByLabelText('Quantity'), { target: { value: '4' } });
+    fireEvent.click(within(priceCheck).getByRole('button', { name: 'Check price' }));
+
+    expect(await within(priceCheck).findByText('Door contact')).toBeInTheDocument();
+    fireEvent.click(within(priceCheck).getByRole('button', { name: 'Add to inventory' }));
+
+    await waitFor(() => {
+      expect(axios.post).toHaveBeenCalledWith(
+        expect.stringMatching(/\/api\/inventory$/),
+        expect.objectContaining({
+          name: 'Door contact',
+          sku: '3W-MX922',
+          supplierPartNumber: '3W-MX922',
+          description: 'Door contact',
+          lastPrice: 28,
+          currentStock: 0,
+          preferredSupplier: 'sup-adi',
+        }),
+        expect.any(Object)
+      );
+    });
+    expect(await within(priceCheck).findByText('Added to inventory')).toBeInTheDocument();
+  });
+
   test('should search inventory by name or SKU', async () => {
     render(<BrowserRouter><Inventory /></BrowserRouter>);
     

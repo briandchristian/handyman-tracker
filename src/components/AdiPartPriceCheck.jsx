@@ -1,21 +1,33 @@
 import { useEffect, useState } from 'react';
+import axios from 'axios';
+import API_BASE_URL from '../config/api';
 import { fetchAdiPriceInventory } from '../services/adiSupplierApi';
 import { handleApiError, formatErrorAlert } from '../utils/errorHandler';
 import SectionToggle from './SectionToggle';
 import {
   adiAllowedLabel,
+  adiItemDescription,
   adiItemNumberFromSku,
   adiSupportCode,
   adiAccountFromSuppliers,
   findAdiAccount,
+  inventoryRecordFromAdiPrice,
   plainAdiItemMessage,
+  supplierPriceLookupAccount,
 } from '../utils/adiIntegration';
 
 /**
  * Look up one ADI part price and stock without creating a purchase order.
+ * A description is shown when ADI sends one.
+ * Add to inventory saves that part at zero stock. The checked quantity is not a receipt.
  * On Inventory, the account comes from the supplier list.
  */
-export default function AdiPartPriceCheck({ suppliers = [], purchaseOrders = [] }) {
+function adiSupplier(suppliers = []) {
+  const list = Array.isArray(suppliers) ? suppliers : [];
+  return list.find((supplier) => supplierPriceLookupAccount(supplier)) || null;
+}
+
+export default function AdiPartPriceCheck({ suppliers = [], purchaseOrders = [], onAdded }) {
   const savedAccount = adiAccountFromSuppliers(suppliers) || findAdiAccount(purchaseOrders);
   const [customerNumber, setCustomerNumber] = useState(savedAccount?.customerNumber || '');
   const [customerSuffix, setCustomerSuffix] = useState(savedAccount?.customerSuffix || '000');
@@ -23,7 +35,11 @@ export default function AdiPartPriceCheck({ suppliers = [], purchaseOrders = [] 
   const [partNumber, setPartNumber] = useState('');
   const [quantity, setQuantity] = useState('1');
   const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [added, setAdded] = useState(false);
+  const [addError, setAddError] = useState('');
   const [result, setResult] = useState(null);
+  const supplier = adiSupplier(suppliers);
 
   useEffect(() => {
     if (!savedAccount?.customerNumber) return;
@@ -63,8 +79,13 @@ export default function AdiPartPriceCheck({ suppliers = [], purchaseOrders = [] 
       const line = Array.isArray(response?.ItemList) ? response.ItemList[0] || {} : {};
       const priceNumber = Number(line.ItemPrice);
       const message = plainAdiItemMessage(line.ReturnMessage || response?.ReturnMessage, itemNumber);
+      const description = adiItemDescription(line);
+      setAdded(false);
+      setAddError('');
       setResult({
+        line: { ...line, ItemNumber: adiItemNumberFromSku(line.ItemNumber) || itemNumber },
         itemNumber: adiItemNumberFromSku(line.ItemNumber) || itemNumber,
+        description,
         price: Number.isFinite(priceNumber) && priceNumber > 0 ? `$${priceNumber.toFixed(2)}` : '',
         stock: line.NationalInventory || line.ItemNationalInventory || '',
         allowed: adiAllowedLabel(line.AllowedToBuy),
@@ -79,6 +100,25 @@ export default function AdiPartPriceCheck({ suppliers = [], purchaseOrders = [] 
     }
   };
 
+  const addToInventory = async () => {
+    if (!result?.line) return;
+    setSaving(true);
+    setAddError('');
+    try {
+      const record = inventoryRecordFromAdiPrice(result.line, supplier?._id || '');
+      await axios.post(`${API_BASE_URL}/api/inventory`, record, {
+        headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
+      });
+      setAdded(true);
+      if (onAdded) await onAdded();
+    } catch (err) {
+      const message = err.response?.data?.msg || 'Failed to add this part to inventory';
+      setAddError(/sku/i.test(message) ? `${result.itemNumber} is already in inventory.` : message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
     <SectionToggle
       id="adi-price"
@@ -87,8 +127,8 @@ export default function AdiPartPriceCheck({ suppliers = [], purchaseOrders = [] 
       defaultOpen={false}
       className="mb-6"
     >
-      <p className="text-sm text-gray-600 mb-3">
-        Look up an ADI price and stock level. This does not create an order.
+        <p className="text-sm text-gray-600 mb-3">
+        Look up an ADI price, stock level, and description. This does not create an order. Add to inventory starts the part at zero on the shelf.
       </p>
 
       {customerNumber.trim() && !editingAccount ? (
@@ -169,6 +209,10 @@ export default function AdiPartPriceCheck({ suppliers = [], purchaseOrders = [] 
       )}
       {result && !result.error && (
         <div role="status" aria-label="ADI price result" className="mt-4 grid grid-cols-2 md:grid-cols-4 gap-3 text-sm">
+          <div className="col-span-2 md:col-span-4">
+            <p className="text-gray-600">Description</p>
+            <p className="font-medium text-black">{result.description || 'ADI did not send a description.'}</p>
+          </div>
           <div>
             <p className="text-gray-600">ADI item</p>
             <p className="font-medium text-black">{result.itemNumber}</p>
@@ -191,6 +235,21 @@ export default function AdiPartPriceCheck({ suppliers = [], purchaseOrders = [] 
               {result.code && <span className="block text-xs text-gray-500">{result.code}</span>}
             </p>
           )}
+          <div className="col-span-2 md:col-span-4">
+            {added ? (
+              <p className="font-medium text-emerald-800">Added to inventory</p>
+            ) : (
+              <button
+                type="button"
+                onClick={addToInventory}
+                disabled={saving}
+                className="bg-indigo-600 text-white px-4 py-2 rounded hover:bg-indigo-700 disabled:opacity-60"
+              >
+                Add to inventory
+              </button>
+            )}
+            {addError ? <p className="mt-2 text-red-700">{addError}</p> : null}
+          </div>
         </div>
       )}
     </SectionToggle>

@@ -25,6 +25,7 @@ import {
   bidWorksheetFromAdiQuote,
   buildAdiInventoryLookups,
   inventoryUpdateFromAdiQuote,
+  inventoryRecordFromAdiPrice,
   isAdiInventoryItem,
   supplierPriceLookupAccount,
   supplierPartForPriceLookup,
@@ -616,6 +617,36 @@ describe('adiIntegration', () => {
     expect(quoted.estimate).toBe(30.99);
     expect(quoted.adiQuote.itemPrice).toBe('');
     expect(quoted.adiQuote.itemNumber).toBe('3W-MX922');
+  });
+
+  test('builds an inventory record from an ADI price, using the description as the name', () => {
+    const record = inventoryRecordFromAdiPrice({
+      ItemNumber: 'MX922 | 3W-MX922',
+      ItemPrice: '28.00',
+      ItemDescription: 'Door contact',
+      AllowedToBuy: 'Y',
+      NationalInventory: '12',
+    }, 'sup-adi');
+    expect(record).toMatchObject({
+      name: 'Door contact',
+      sku: '3W-MX922',
+      supplierPartNumber: '3W-MX922',
+      description: 'Door contact',
+      currentStock: 0,
+      lastPrice: 28,
+      preferredSupplier: 'sup-adi',
+    });
+    expect(record.adiQuote.itemPrice).toBe('28.00');
+  });
+
+  test('uses the part number as the inventory name when ADI sends no description', () => {
+    const record = inventoryRecordFromAdiPrice({
+      ItemNumber: '3W-MX922',
+      ItemPrice: '28.00',
+    });
+    expect(record.name).toBe('3W-MX922');
+    expect(record.description).toBe('');
+    expect(record.currentStock).toBe(0);
   });
 
   test('uses the supplier account that can look up ADI prices', () => {
