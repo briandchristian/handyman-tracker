@@ -26,6 +26,7 @@
  * A bid line can take a quick pick. Paid is the quick pick's cost.
  * The amount typed on a line with no quick pick is also Paid.
  * Markup % on the bid is the price the customer pays: cost plus that percent.
+ * A part added from inventory stays on the shelf. Its cost and part number go on the bid.
  * Each bid line can be removed. Removing the last one leaves a blank line.
  * Quoted amount starts as the sum of each line plus estimated hours times the
  * company hourly rate. A typed amount replaces that sum. Estimated hours and
@@ -164,7 +165,7 @@ const emptyLine = () => ({
   supplierId: '',
   inventoryItemId: '',
 });
-const emptyBidLine = () => ({ description: '', quantity: '', paid: '', estimate: '' });
+const emptyBidLine = () => ({ description: '', sku: '', quantity: '', paid: '', estimate: '' });
 
 function emptyJob(customer) {
   const site = siteForNewJob(customer, customer?.serviceJobs || []);
@@ -296,6 +297,7 @@ function bidFromRecord(bid) {
   const lines = Array.isArray(bid.lines) && bid.lines.length > 0
     ? bid.lines.map((line) => priceBidLine({
       description: line.description || '',
+      sku: line.sku || '',
       quantity: line.quantity ?? '',
       paid: line.paid ?? '',
       estimate: line.estimate ?? '',

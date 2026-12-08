@@ -935,6 +935,41 @@ describe('CustomerDetail', () => {
     );
   });
 
+  test('keeps an inventory part number when a bid is saved again', async () => {
+    axios.get.mockResolvedValue({
+      data: {
+        ...customer,
+        bids: [{
+          ...customer.bids[0],
+          markupPercent: 30,
+          lines: [{ description: 'Switch', sku: 'SW-1', quantity: 1, paid: 180, estimate: 234 }],
+        }],
+      },
+    });
+    axios.put.mockResolvedValue({ data: { _id: 'b1' } });
+    await renderPage();
+
+    const row = await screen.findByTestId('bid-row-b1');
+    await userEvent.click(within(row).getByRole('button', { name: 'Edit' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save bid' }));
+
+    await waitFor(() => {
+      expect(axios.put).toHaveBeenCalledWith(
+        expect.stringContaining('/api/customers/c1/bids/b1'),
+        expect.objectContaining({
+          lines: [expect.objectContaining({
+            description: 'Switch',
+            sku: 'SW-1',
+            quantity: 1,
+            paid: 180,
+            estimate: 234,
+          })],
+        }),
+        expect.any(Object)
+      );
+    });
+  });
+
   test('adds a quick pick onto a bid line as the description and estimate', async () => {
     axios.get.mockImplementation((url) => {
       if (String(url).includes('/api/quick-picks')) {

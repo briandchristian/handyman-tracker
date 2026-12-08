@@ -1191,4 +1191,51 @@ describe('Inventory Component - Phase 2C', () => {
       );
     });
   });
+
+  test('adds an inventory item onto a bid without a price field', async () => {
+    axios.get.mockImplementation((url) => {
+      if (String(url).includes('/suppliers')) {
+        return Promise.resolve({ data: { suppliers: [], stats: {} } });
+      }
+      if (String(url).includes('/customers')) {
+        return Promise.resolve({
+          data: [{
+            _id: 'cust1',
+            name: 'Job Co',
+            accountNumber: 'A-1001',
+            bids: [{
+              _id: 'bid1',
+              name: 'Cameras',
+              quoteNumber: 'A-1001-B0001',
+              markupPercent: 30,
+            }],
+          }],
+        });
+      }
+      return Promise.resolve({ data: mockInventoryData });
+    });
+    axios.post.mockResolvedValue({ data: { bid: { _id: 'bid1' }, item: { currentStock: 50 } } });
+
+    render(<BrowserRouter><Inventory /></BrowserRouter>);
+    const addButtons = await screen.findAllByRole('button', { name: 'Add 2x4 Lumber to a bid' });
+    fireEvent.click(addButtons[0]);
+
+    const dialog = await screen.findByRole('dialog', { name: 'Add 2x4 Lumber to a bid' });
+    expect(dialog).toHaveTextContent('Stays on the shelf');
+    expect(dialog).toHaveTextContent('In stock, 50 on hand');
+    fireEvent.change(within(dialog).getByRole('combobox', { name: 'Bid' }), {
+      target: { value: 'cust1:bid1' },
+    });
+    expect(dialog).toHaveTextContent('$5.20');
+    fireEvent.change(within(dialog).getByLabelText('Quantity'), { target: { value: '2' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add to this bid' }));
+
+    await waitFor(() => {
+      expect(axios.post).toHaveBeenCalledWith(
+        expect.stringContaining('/api/inventory/item1/add-to-bid'),
+        { customerId: 'cust1', bidId: 'bid1', quantity: 2 },
+        expect.any(Object)
+      );
+    });
+  });
 });

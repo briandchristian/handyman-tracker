@@ -12,6 +12,7 @@
  * A bid line stores the cost in Paid. The bid's markup percent is the customer price:
  * cost plus that percent, rounded in cents. 30% is the starting markup.
  * A line with no cost keeps its stored estimate. A quoted amount entered by hand is kept.
+ * A part added from inventory keeps its part number. The shelf is not drawn until the quote is a job.
  * With none, the quote is the customer price of each line
  * plus estimated hours times the company hourly rate stored on the bid.
  * Estimated hours and that rate are editable on the bid.
@@ -383,6 +384,7 @@ function normalizeBidLines(lines, markupPercent) {
   const normalized = [];
   for (const line of Array.isArray(lines) ? lines : []) {
     const description = String(line?.description || '').trim();
+    const sku = String(line?.sku || '').trim();
     const quantity = asNonNegative(line?.quantity);
     const paidBlank = line?.paid === '' || line?.paid == null;
     let paid;
@@ -395,8 +397,9 @@ function normalizeBidLines(lines, markupPercent) {
     }
     const markedUp = paidBlank ? null : priceFromCostAndMarkup(paid, markupPercent);
     const estimate = markedUp == null ? asNonNegative(line?.estimate) : markedUp;
-    if (!description && !quantity && !estimate && paidBlank) continue;
+    if (!description && !sku && !quantity && !estimate && paidBlank) continue;
     const stored = { description, quantity, estimate };
+    if (sku) stored.sku = sku;
     if (!paidBlank) stored.paid = paid;
     normalized.push(stored);
   }
@@ -435,6 +438,8 @@ export function jobDraftFromBid(bid = {}) {
         quantity: Number(line?.quantity) || 0,
         price: Number(line?.estimate) || 0,
       };
+      const sku = String(line?.sku || '').trim();
+      if (sku) charge.sku = sku;
       const paidBlank = line?.paid === '' || line?.paid == null;
       if (!paidBlank && Number.isFinite(Number(line.paid))) charge.paid = money(line.paid);
       return charge;

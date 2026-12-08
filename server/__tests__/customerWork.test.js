@@ -381,6 +381,30 @@ describe('customer bids and projects', () => {
     ]);
   });
 
+  test('keeps the part number on a bid line', () => {
+    const checked = validateBid({
+      name: 'Cameras',
+      lines: [{ description: 'Switch', sku: ' SW-1 ', quantity: 1, paid: 180 }],
+    });
+    expect(checked.value.lines[0]).toEqual({
+      description: 'Switch',
+      sku: 'SW-1',
+      quantity: 1,
+      paid: 180,
+      estimate: 234,
+    });
+  });
+
+  test('imports the inventory part number from a bid line', () => {
+    const draft = jobDraftFromBid({
+      name: 'Cameras',
+      lines: [{ description: 'Switch', sku: 'SW-1', quantity: 1, paid: 180, estimate: 234 }],
+    });
+    expect(draft.chargeLines).toEqual([
+      { description: 'Switch', sku: 'SW-1', quantity: 1, price: 234, paid: 180 },
+    ]);
+  });
+
   test('imports the bid hourly rate onto a new job draft', () => {
     const draft = jobDraftFromBid({
       name: 'Panel service',

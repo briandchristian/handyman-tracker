@@ -38,6 +38,7 @@ import { categorizeCheckingLine, inventoryReleaseError, noteOnCheckingLine, pars
 import { subcontractorJobForAccounting, syncPartLines } from './lib/jobParts.js';
 import { stockStillOwed, syncServiceJobInventory } from './lib/jobLineInventory.js';
 import { lineForInventoryOnJob, totalsForJobLines } from './lib/inventoryJobLine.js';
+import { bidWithInventoryLine, lineForInventoryOnBid } from './lib/inventoryBidLine.js';
 import { purchaseOrderMoney } from './lib/purchaseOrderMoney.js';
 import { applyLandedCostToLines, landedCostShares } from './lib/landedCost.js';
 import { computeServiceJobTotals, nextCustomerRecordNumber, normalizeServiceJobLines, serviceJobLines, validateBid } from './lib/customerWork.js';
@@ -509,6 +510,7 @@ const customerSchema = new mongoose.Schema({
     markupPercent: { type: Number, default: 30 },
     lines: [{
       description: String,
+      sku: { type: String, default: '' },
       quantity: Number,
       estimate: Number,
       paid: Number,
@@ -4269,6 +4271,40 @@ app.post('/api/inventory/:id/add-to-job', authMiddleware, async (req, res) => {
   } catch (err) {
     if (err.statusCode === 400) return res.status(400).json({ msg: err.message });
     console.error('Error adding inventory to a job:', err);
+    res.status(500).json({ msg: 'Server error', error: err.message });
+  }
+});
+
+app.post('/api/inventory/:id/add-to-bid', authMiddleware, async (req, res) => {
+  try {
+    const item = await InventoryItem.findById(req.params.id);
+    if (!item) return res.status(404).json({ msg: 'Inventory item not found' });
+
+    const customerId = String(req.body?.customerId || '');
+    const bidId = String(req.body?.bidId || '');
+    if (!mongoose.Types.ObjectId.isValid(customerId) || !mongoose.Types.ObjectId.isValid(bidId)) {
+      return res.status(400).json({ msg: 'Choose a bid' });
+    }
+    const customer = await Customer.findById(customerId);
+    if (!customer) return res.status(404).json({ msg: 'Customer not found' });
+    const bid = customer.bids.id(bidId);
+    if (!bid) return res.status(404).json({ msg: 'Bid not found' });
+
+    const built = lineForInventoryOnBid(item, {
+      quantity: req.body?.quantity,
+      markupPercent: bid.markupPercent,
+    });
+    if (built.error) return res.status(400).json({ msg: built.error });
+
+    const updated = bidWithInventoryLine(bid, built.line);
+    bid.lines = updated.lines;
+    bid.linesTotal = updated.linesTotal;
+    bid.quotedAmount = updated.quotedAmount;
+    await customer.save();
+    const savedItem = await InventoryItem.findById(item._id);
+    res.status(201).json({ bid, item: savedItem });
+  } catch (err) {
+    console.error('Error adding inventory to a bid:', err);
     res.status(500).json({ msg: 'Server error', error: err.message });
   }
 });

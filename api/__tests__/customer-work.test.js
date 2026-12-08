@@ -584,6 +584,50 @@ describe('customer job tickets, bids, and projects', () => {
     expect(await mongoose.model('InventoryMovement').countDocuments({ itemId: item._id })).toBe(0);
   });
 
+  test('adds an inventory item onto a bid and leaves the shelf alone', async () => {
+    const item = await mongoose.model('InventoryItem').create({
+      name: 'Switch',
+      sku: 'SW-1',
+      currentStock: 4,
+      lastPrice: 180,
+    });
+    const customer = await createCustomer();
+    const created = await request(app)
+      .post(`/api/customers/${customer._id}/bids`)
+      .set(auth())
+      .send({
+        name: 'Cameras',
+        markupPercent: 30,
+        quotedAmount: 9100,
+        lines: [{ description: 'Camera', quantity: 4, estimate: 1800 }],
+      });
+    expect(created.status).toBe(201);
+
+    const res = await request(app)
+      .post(`/api/inventory/${item._id}/add-to-bid`)
+      .set(auth())
+      .send({
+        customerId: String(customer._id),
+        bidId: String(created.body._id),
+        quantity: 1,
+      });
+
+    expect(res.status).toBe(201);
+    expect(res.body.bid.lines).toHaveLength(2);
+    expect(res.body.bid.lines[1]).toMatchObject({
+      description: 'Switch',
+      sku: 'SW-1',
+      quantity: 1,
+      paid: 180,
+      estimate: 234,
+    });
+    expect(res.body.bid.lines[1].inventoryDisposition || '').toBe('');
+    expect(res.body.bid.linesTotal).toBe(7434);
+    expect(res.body.bid.quotedAmount).toBe(9334);
+    expect((await mongoose.model('InventoryItem').findById(item._id)).currentStock).toBe(4);
+    expect(await mongoose.model('InventoryMovement').countDocuments({ itemId: item._id })).toBe(0);
+  });
+
   test('puts a kept part back on the shelf when this job had removed it', async () => {
     const supplier = await mongoose.model('Supplier').create({ name: 'Wave Electronics' });
     const item = await mongoose.model('InventoryItem').create({

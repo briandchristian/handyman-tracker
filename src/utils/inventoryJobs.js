@@ -86,3 +86,40 @@ export function serviceJobsForInventory(customers = []) {
   jobs.sort((a, b) => a.label.localeCompare(b.label));
   return jobs;
 }
+
+/**
+ * Bids a part can be quoted on. The shelf is not drawn.
+ * Older projects and service jobs stay out of this list.
+ */
+export function bidsForInventory(customers = []) {
+  const bids = [];
+  for (const customer of customers || []) {
+    const customerName = formatCustomerLabel({
+      name: customer.name,
+      accountNumber: customer.accountNumber,
+    });
+    for (const bid of customer.bids || []) {
+      const named = formatJobLabel({ name: bid.name, jobNumber: bid.quoteNumber });
+      const bidLabel = named === 'Untitled job' ? 'Untitled bid' : named;
+      const rawMarkup = bid.markupPercent;
+      const markup = Number(rawMarkup);
+      const markupPercent = rawMarkup === '' || rawMarkup == null || !Number.isFinite(markup) || markup < 0
+        ? 30
+        : markup;
+      bids.push({
+        customerId: String(customer._id),
+        bidId: String(bid._id),
+        value: `${customer._id}:${bid._id}`,
+        customerName,
+        bidName: String(bid.name || '').trim(),
+        quoteNumber: bid.quoteNumber || '',
+        accountNumber: customer.accountNumber || '',
+        status: bid.status || '',
+        markupPercent,
+        label: `${bidLabel} (${customerName})`,
+      });
+    }
+  }
+  bids.sort((a, b) => a.label.localeCompare(b.label));
+  return bids;
+}
