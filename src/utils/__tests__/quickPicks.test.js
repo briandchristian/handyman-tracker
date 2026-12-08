@@ -1,7 +1,7 @@
 /**
  * Quick picks reuse a job line's description, SKU, price, and paid amount.
  * Quantity is chosen on the job, not stored on the pick.
- * A bid line takes the description and uses the price as the estimate.
+ * A bid line takes the description and the paid cost. The bid markup sets the customer price.
  * A blank bid line is filled. A different part gets another line.
  * A part already on the bid is counted and is not added again.
  */
@@ -287,31 +287,34 @@ describe('quick picks', () => {
     });
   });
 
-  test('fills a blank bid line with the description and the price as the estimate', () => {
+  test('fills a blank bid line with the paid cost and the markup price', () => {
     expect(applyQuickPickToBid(
-      [{ description: '', quantity: 4, estimate: '' }],
+      [{ description: '', quantity: 4, estimate: '', paid: '' }],
       { description: 'Switch', sku: 'SW-1', price: 500, paid: 180 },
+      30,
     )).toEqual([
-      { description: 'Switch', quantity: 4, estimate: 500 },
+      { description: 'Switch', quantity: 4, paid: 180, estimate: 234 },
     ]);
   });
 
   test('uses the SKU as the bid description when the pick has no description', () => {
     expect(applyQuickPickToBid(
-      [{ description: '', quantity: '', estimate: '' }],
+      [{ description: '', quantity: '', estimate: '', paid: '' }],
       { description: '', sku: 'SW-1', price: null, paid: 12 },
+      30,
     )).toEqual([
-      { description: 'SW-1', quantity: 1, estimate: '' },
+      { description: 'SW-1', quantity: 1, paid: 12, estimate: 15.6 },
     ]);
   });
 
   test('adds another bid line when the quote already has a part', () => {
     const lines = applyQuickPickToBid(
-      [{ description: 'Keypad', quantity: 1, estimate: 85 }],
+      [{ description: 'Keypad', quantity: 1, estimate: 85, paid: '' }],
       { description: 'Switch', sku: 'SW-1', price: 500, paid: 180 },
+      30,
     );
     expect(lines).toHaveLength(2);
-    expect(lines[1]).toEqual({ description: 'Switch', quantity: 1, estimate: 500 });
+    expect(lines[1]).toEqual({ description: 'Switch', quantity: 1, paid: 180, estimate: 234 });
   });
 
   test('adds a new line when the job already has a part', () => {

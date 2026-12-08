@@ -96,7 +96,8 @@ describe('job fields that need attention', () => {
       quoted: 'done',
       estimatedHours: 'incomplete',
       hourlyRate: 'missing',
-      lines: [{ description: 'done', quantity: 'done', estimate: 'done' }],
+      markup: 'missing',
+      lines: [{ description: 'done', quantity: 'done', paid: 'missing', estimate: 'done' }],
     });
     expect(projectWorkflowTones({ status: 'Pending' })).toEqual({
       bid: 'incomplete',

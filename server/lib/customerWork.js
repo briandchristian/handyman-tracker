@@ -9,12 +9,16 @@
  * A line marked off stays out. Tax rate stays unset until a rate or tax-exempt zero is chosen.
  * A line is taxable unless it is marked off. Balance is amount due minus what the customer paid.
  * A bid is a separate quote until it is imported into a job. A project only groups tickets.
- * A quoted amount entered by hand is kept. With none, the quote is the line total
+ * A bid line stores the cost in Paid. The bid's markup percent is the customer price:
+ * cost plus that percent, rounded in cents. 30% is the starting markup.
+ * A line with no cost keeps its stored estimate. A quoted amount entered by hand is kept.
+ * With none, the quote is the customer price of each line
  * plus estimated hours times the company hourly rate stored on the bid.
  * Estimated hours and that rate are editable on the bid.
  * Job notes are a list. A single saved sentence stays as the first note.
  */
 
+import { priceFromCostAndMarkup } from './linePrice.js';
 import { laborPay, reconcileVariance } from './subcontractorWorkOrders.js';
 import { partIdentity, partPaidTotal } from './jobParts.js';
 import { PROJECT_WORK_TYPE_VALUES, DEFAULT_PROJECT_WORK_TYPE } from './projectWorkTypes.js';
@@ -369,14 +373,34 @@ export function validateServiceJob(input = {}) {
   return { value };
 }
 
-function normalizeBidLines(lines) {
-  return (Array.isArray(lines) ? lines : [])
-    .map((line) => ({
-      description: String(line?.description || '').trim(),
-      quantity: asNonNegative(line?.quantity),
-      estimate: asNonNegative(line?.estimate),
-    }))
-    .filter((line) => line.description || line.quantity || line.estimate);
+export const DEFAULT_BID_MARKUP_PERCENT = 30;
+
+/**
+ * Cost plus the bid markup is the customer price. A line with no cost keeps
+ * the estimate already stored, so an older quote is not rewritten.
+ */
+function normalizeBidLines(lines, markupPercent) {
+  const normalized = [];
+  for (const line of Array.isArray(lines) ? lines : []) {
+    const description = String(line?.description || '').trim();
+    const quantity = asNonNegative(line?.quantity);
+    const paidBlank = line?.paid === '' || line?.paid == null;
+    let paid;
+    if (!paidBlank) {
+      const amount = Number(line.paid);
+      if (!Number.isFinite(amount) || amount < 0) {
+        return { error: 'Line paid must be a non-negative number' };
+      }
+      paid = money(amount);
+    }
+    const markedUp = paidBlank ? null : priceFromCostAndMarkup(paid, markupPercent);
+    const estimate = markedUp == null ? asNonNegative(line?.estimate) : markedUp;
+    if (!description && !quantity && !estimate && paidBlank) continue;
+    const stored = { description, quantity, estimate };
+    if (!paidBlank) stored.paid = paid;
+    normalized.push(stored);
+  }
+  return { lines: normalized };
 }
 
 function bidLinesTotal(lines = []) {
@@ -396,20 +420,26 @@ export function suggestedQuotedAmount({ lines = [], estimatedHours = 0, hourlyRa
 }
 
 /**
- * Copy a quote onto a new job. Bid lines become job lines at the estimate.
- * Paid stays blank, so the quote bills and inventory waits until a cost or SKU is added.
+ * Copy a quote onto a new job. Bid lines become job lines at the customer price.
+ * The line cost comes along when the bid stored one. A quote with no cost
+ * leaves Paid blank, so inventory waits until a cost or SKU is added.
  * A lump-sum quote with no lines becomes one line for the quoted amount.
  * The bid's company hourly rate comes along; estimated hours stay on the bid.
  * Tax rate stays unset so staff still choose exempt or a rate.
  */
 export function jobDraftFromBid(bid = {}) {
   const lines = (Array.isArray(bid.lines) ? bid.lines : [])
-    .map((line) => ({
-      description: String(line?.description || '').trim(),
-      quantity: Number(line?.quantity) || 0,
-      price: Number(line?.estimate) || 0,
-    }))
-    .filter((line) => line.description || line.quantity || line.price);
+    .map((line) => {
+      const charge = {
+        description: String(line?.description || '').trim(),
+        quantity: Number(line?.quantity) || 0,
+        price: Number(line?.estimate) || 0,
+      };
+      const paidBlank = line?.paid === '' || line?.paid == null;
+      if (!paidBlank && Number.isFinite(Number(line.paid))) charge.paid = money(line.paid);
+      return charge;
+    })
+    .filter((line) => line.description || line.quantity || line.price || line.paid);
   const quoted = Number(bid.quotedAmount);
   const name = String(bid.name || '').trim();
   const chargeLines = lines.length
@@ -464,7 +494,20 @@ export function validateBid(input = {}) {
     hourlyRate = money(rate);
   }
 
-  const lines = normalizeBidLines(input.lines);
+  const markupRaw = input.markupPercent;
+  const markupBlank = markupRaw === '' || markupRaw == null;
+  let markupPercent = DEFAULT_BID_MARKUP_PERCENT;
+  if (!markupBlank) {
+    const markup = Number(markupRaw);
+    if (!Number.isFinite(markup) || markup < 0) {
+      return { error: 'Markup must be a non-negative number' };
+    }
+    markupPercent = money(markup);
+  }
+
+  const normalized = normalizeBidLines(input.lines, markupPercent);
+  if (normalized.error) return { error: normalized.error };
+  const lines = normalized.lines;
   const total = bidLinesTotal(lines);
   const rawQuote = input.quotedAmount;
   const quoteBlank = rawQuote === '' || rawQuote == null;
@@ -486,6 +529,7 @@ export function validateBid(input = {}) {
       planId: String(input.planId || '').trim(),
       lines,
       linesTotal: total,
+      markupPercent,
       estimatedHours,
       hourlyRate,
       quotedAmount,

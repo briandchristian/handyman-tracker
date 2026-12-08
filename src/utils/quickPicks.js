@@ -6,8 +6,8 @@
  * A pick already on the job shows that quantity and is not added again.
  * A reimbursable equipment line uses the same pick: paid is the cost,
  * and the price is what is sold to the principal.
- * A bid line uses the description and the price as the estimate.
- * Paid stays off the quote. A blank bid line is filled, and a different
+ * A bid line uses the description and the paid cost. The bid markup sets the customer price.
+ * A blank bid line is filled, and a different
  * part gets another line. A part already on the bid shows that quantity
  * and is not added again. Quantity stays editable on the bid line.
  * The visible list keeps a dragged order. Lines with no saved position
@@ -18,7 +18,7 @@
  * with none on the shelf yet, so a part saved from a job can be stocked later.
  */
 
-import { priceFromPaid } from './linePrice.js';
+import { priceFromCostAndMarkup, priceFromPaid } from './linePrice.js';
 
 export function normalizeQuickPick(input) {
   const description = String(input?.description || '').trim();
@@ -298,25 +298,28 @@ export function applyQuickPick(lines, pick) {
   return [...current, next];
 }
 
-/** The pick's price is the bid estimate. Paid stays off the quote. */
-export function bidLineFromQuickPick(pick) {
+/** The pick's paid amount is the bid cost. The bid markup is the customer price. */
+export function bidLineFromQuickPick(pick, markupPercent = 30) {
   const description = String(pick?.description || '').trim() || String(pick?.sku || '').trim();
-  const estimate = pick?.price == null || pick?.price === '' ? '' : pick.price;
+  const paid = pick?.paid == null || pick?.paid === '' ? '' : pick.paid;
+  const price = priceFromCostAndMarkup(paid, markupPercent);
   return {
     description,
     quantity: 1,
-    estimate,
+    paid,
+    estimate: price == null ? '' : price,
   };
 }
 
 function blankBidLine(line) {
   return !String(line?.description || '').trim()
-    && (line?.estimate === '' || line?.estimate == null);
+    && (line?.estimate === '' || line?.estimate == null)
+    && (line?.paid === '' || line?.paid == null);
 }
 
 /** Fill the empty bid line, or add a different part. A part already on the bid stays put. */
-export function applyQuickPickToBid(lines, pick) {
-  const next = bidLineFromQuickPick(pick);
+export function applyQuickPickToBid(lines, pick, markupPercent = 30) {
+  const next = bidLineFromQuickPick(pick, markupPercent);
   const current = Array.isArray(lines) && lines.length ? lines : [];
   if (quickPickUsage(pick, current, { place: 'bid' }).used) return current;
   if (current.length === 1 && blankBidLine(current[0])) {

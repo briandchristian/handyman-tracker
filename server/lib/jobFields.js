@@ -205,14 +205,18 @@ export function chargeLineTones(line = {}) {
 }
 
 export function bidLineTones(line = {}) {
-  const started = hasFieldValue(line?.description) || knownNumber(line?.estimate) || Number(line?.quantity) > 0;
+  const started = hasFieldValue(line?.description)
+    || knownNumber(line?.paid)
+    || knownNumber(line?.estimate)
+    || Number(line?.quantity) > 0;
   if (!started) {
-    return { description: 'neutral', quantity: 'neutral', estimate: 'neutral' };
+    return { description: 'neutral', quantity: 'neutral', paid: 'neutral', estimate: 'neutral' };
   }
   const quantity = Number(line.quantity);
   return {
     description: hasFieldValue(line.description) ? 'done' : 'missing',
     quantity: Number.isFinite(quantity) && quantity > 0 ? 'done' : 'missing',
+    paid: knownNumber(line.paid) ? 'done' : 'missing',
     estimate: knownNumber(line.estimate) ? 'done' : 'missing',
   };
 }
@@ -233,6 +237,7 @@ export function bidFieldTones(bid = {}) {
       : (started ? 'missing' : 'incomplete'),
     estimatedHours: Number.isFinite(hours) && hours > 0 ? 'done' : 'incomplete',
     hourlyRate: knownNumber(bid.hourlyRate) ? 'done' : (hasLabor || started ? 'missing' : 'incomplete'),
+    markup: knownNumber(bid.markupPercent) ? 'done' : (started ? 'missing' : 'incomplete'),
     lines: lines.map(bidLineTones),
   };
 }

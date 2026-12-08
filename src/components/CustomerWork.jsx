@@ -23,7 +23,9 @@
  * Keep in inventory leaves the purchase on the shelf. Use on this job records the purchase, then uses it.
  * The line supplier is who that part was bought from.
  * Entering Line paid fills Price with that cost plus 30%. A price typed by hand stays until Line paid changes.
- * A bid line can take a quick pick. The price becomes the estimate, and paid stays off the quote.
+ * A bid line can take a quick pick. Paid is the quick pick's cost.
+ * The amount typed on a line with no quick pick is also Paid.
+ * Markup % on the bid is the price the customer pays: cost plus that percent.
  * Each bid line can be removed. Removing the last one leaves a blank line.
  * Quoted amount starts as the sum of each line plus estimated hours times the
  * company hourly rate. A typed amount replaces that sum. Estimated hours and
@@ -89,7 +91,7 @@ import {
   saveJobDraft,
 } from '../utils/jobDraft';
 import { applyQuickPick, applyQuickPickToBid, compareQuickPicks, inventoryAddForPick, moveQuickPick, normalizeQuickPick, orderQuickPicks, quickPickAvailability, quickPickLabel, quickPickStock, quickPickUsage } from '../utils/quickPicks';
-import { priceFromPaid } from '../utils/linePrice';
+import { priceFromCostAndMarkup, priceFromPaid } from '../utils/linePrice';
 import QuickPickList, { QuickPickName } from './QuickPickList';
 import {
   bidLineAmount,
@@ -162,7 +164,7 @@ const emptyLine = () => ({
   supplierId: '',
   inventoryItemId: '',
 });
-const emptyBidLine = () => ({ description: '', quantity: '', estimate: '' });
+const emptyBidLine = () => ({ description: '', quantity: '', paid: '', estimate: '' });
 
 function emptyJob(customer) {
   const site = siteForNewJob(customer, customer?.serviceJobs || []);
@@ -261,9 +263,16 @@ const emptyBid = () => ({
   quotedEdited: false,
   estimatedHours: '',
   hourlyRate: '',
+  markupPercent: 30,
   notes: '',
   lines: [emptyBidLine()],
 });
+
+function priceBidLine(line, markupPercent) {
+  const price = priceFromCostAndMarkup(line?.paid, markupPercent);
+  if (price == null) return line;
+  return { ...line, estimate: price };
+}
 
 function bidSuggestedQuote(form) {
   return suggestedQuotedAmount({
@@ -285,11 +294,12 @@ function bidFormWithLines(prev, lines) {
 
 function bidFromRecord(bid) {
   const lines = Array.isArray(bid.lines) && bid.lines.length > 0
-    ? bid.lines.map((line) => ({
+    ? bid.lines.map((line) => priceBidLine({
       description: line.description || '',
       quantity: line.quantity ?? '',
+      paid: line.paid ?? '',
       estimate: line.estimate ?? '',
-    }))
+    }, bid.markupPercent == null || bid.markupPercent === '' ? 30 : bid.markupPercent))
     : [emptyBidLine()];
   const estimatedHours = bid.estimatedHours == null || bid.estimatedHours === ''
     ? ''
@@ -304,6 +314,7 @@ function bidFromRecord(bid) {
     status: bid.status || DEFAULT_BID_STATUS,
     estimatedHours,
     hourlyRate,
+    markupPercent: bid.markupPercent == null || bid.markupPercent === '' ? 30 : bid.markupPercent,
     quotedAmount: stored === '' ? suggested : stored,
     quotedEdited: stored !== '' && Number(stored) !== suggested,
     notes: bid.notes || '',
@@ -695,7 +706,7 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
     if (!pick) return;
     setBidForm((prev) => {
       if (quickPickUsage(pick, prev.lines, { place: 'bid' }).used) return prev;
-      return bidFormWithLines(prev, applyQuickPickToBid(prev.lines, pick));
+      return bidFormWithLines(prev, applyQuickPickToBid(prev.lines, pick, prev.markupPercent));
     });
   };
 
@@ -1129,9 +1140,10 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
   const updateBidLine = (index, field, value) => {
     setBidForm((prev) => bidFormWithLines(
       prev,
-      prev.lines.map((line, lineIndex) => (
-        lineIndex === index ? { ...line, [field]: value } : line
-      ))
+      prev.lines.map((line, lineIndex) => {
+        if (lineIndex !== index) return line;
+        return priceBidLine({ ...line, [field]: value }, prev.markupPercent);
+      })
     ));
   };
 
@@ -1786,7 +1798,9 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
                       <ul className="mt-2 space-y-1 text-sm text-slate-700">
                         {bid.lines.map((line, index) => (
                           <li key={`${bid._id}-line-${index}`} className="rounded-2xl border border-emerald-200 bg-white px-3 py-2 shadow-md">
-                            {line.description || 'Line'} · Qty {line.quantity ?? 0} · Est {money(line.estimate)} · {money(bidLineAmount(line))}
+                            {line.description || 'Line'} · Qty {line.quantity ?? 0}
+                            {line.paid == null || line.paid === '' ? '' : ` · Cost ${money(line.paid)}`}
+                            {` · Price ${money(line.estimate)} · ${money(bidLineAmount(line))}`}
                           </li>
                         ))}
                       </ul>
@@ -1878,6 +1892,23 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
                   className={cuedCompact(bidFieldTones(bidForm).estimatedHours)}
                 />
               </AlignedFormField>
+              <AlignedFormField label="Markup %" htmlFor="bid-markup" className="col-span-6 md:col-span-2">
+                <input
+                  id="bid-markup"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={bidForm.markupPercent}
+                  onChange={(event) => {
+                    const markupPercent = event.target.value;
+                    setBidForm((prev) => bidFormWithQuote(
+                      { ...prev, markupPercent },
+                      { lines: prev.lines.map((line) => priceBidLine(line, markupPercent)) },
+                    ));
+                  }}
+                  className={cuedCompact(bidFieldTones(bidForm).markup)}
+                />
+              </AlignedFormField>
               <AlignedFormField label="Hourly rate" htmlFor="bid-rate" className="col-span-6 md:col-span-2">
                 <input
                   id="bid-rate"
@@ -1904,7 +1935,7 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
             <p className="mb-2 text-sm leading-relaxed text-slate-600">
               Add to line fills an empty bid line, or adds another line when this one already has a different part.
               A part already on this bid is grayed out and shows how many are on the quote.
-              Change that count in Bid quantity. The price on the quick pick becomes the estimate.
+              Change that count in Bid quantity. Paid is filled from the quick pick's cost, and Markup % sets the customer price.
             </p>
             <AlignedFormField label="Bid quick pick" htmlFor="bid-quick-pick" className="mb-3">
               <select
@@ -1970,8 +2001,11 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
                 <AlignedFormField label="Bid quantity" htmlFor={`bid-line-qty-${index}`} className="col-span-6 md:col-span-2">
                   <input id={`bid-line-qty-${index}`} type="number" min="0" step="1" value={line.quantity} onChange={(event) => updateBidLine(index, 'quantity', event.target.value)} className={cuedCompact(bidLine.quantity)} />
                 </AlignedFormField>
-                <AlignedFormField label="Estimate" htmlFor={`bid-line-est-${index}`} className="col-span-6 md:col-span-2">
-                  <input id={`bid-line-est-${index}`} type="number" min="0" step="0.01" value={line.estimate} onChange={(event) => updateBidLine(index, 'estimate', event.target.value)} className={cuedCompact(bidLine.estimate)} />
+                <AlignedFormField label="Paid" htmlFor={`bid-line-paid-${index}`} className="col-span-6 md:col-span-2">
+                  <input id={`bid-line-paid-${index}`} type="number" min="0" step="0.01" value={line.paid ?? ''} onChange={(event) => updateBidLine(index, 'paid', event.target.value)} className={cuedCompact(bidLine.paid)} />
+                </AlignedFormField>
+                <AlignedFormField label="Customer price" htmlFor={`bid-line-price-${index}`} className="col-span-6 md:col-span-2">
+                  <input id={`bid-line-price-${index}`} type="number" readOnly tabIndex={-1} value={line.estimate} className={cuedCompact(bidLine.estimate)} />
                 </AlignedFormField>
                 <div className="col-span-12 flex items-end justify-end md:col-span-2">
                   <button type="button" className="btn-row btn-row-danger" onClick={() => removeBidLine(index)}>

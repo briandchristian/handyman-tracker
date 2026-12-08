@@ -328,6 +328,59 @@ describe('customer bids and projects', () => {
     expect(validateBid({ name: 'Quote', hourlyRate: -5 }).error).toMatch(/hourly rate/i);
   });
 
+  test('prices each bid line from its cost and the bid markup', () => {
+    const checked = validateBid({
+      name: 'Cameras',
+      markupPercent: 30,
+      lines: [{ description: 'Camera', quantity: 4, paid: 100, estimate: 1 }],
+    });
+    expect(checked.error).toBeUndefined();
+    expect(checked.value.markupPercent).toBe(30);
+    expect(checked.value.lines).toEqual([
+      { description: 'Camera', quantity: 4, paid: 100, estimate: 130 },
+    ]);
+    expect(checked.value.linesTotal).toBe(520);
+    expect(checked.value.quotedAmount).toBe(520);
+  });
+
+  test('keeps a stored estimate when a bid line has no cost yet', () => {
+    const checked = validateBid({
+      name: 'Cameras',
+      lines: [{ description: 'Camera', quantity: 4, estimate: 1800 }],
+    });
+    expect(checked.value.markupPercent).toBe(30);
+    expect(checked.value.lines).toEqual([
+      { description: 'Camera', quantity: 4, estimate: 1800 },
+    ]);
+    expect(checked.value.quotedAmount).toBe(7200);
+  });
+
+  test('a zero markup charges the customer the cost', () => {
+    const checked = validateBid({
+      name: 'Cameras',
+      markupPercent: 0,
+      lines: [{ description: 'Camera', quantity: 1, paid: 40 }],
+    });
+    expect(checked.value.markupPercent).toBe(0);
+    expect(checked.value.lines[0].estimate).toBe(40);
+    expect(checked.value.quotedAmount).toBe(40);
+  });
+
+  test('rejects a negative bid markup or line cost', () => {
+    expect(validateBid({ name: 'Quote', markupPercent: -1 }).error).toMatch(/markup/i);
+    expect(validateBid({ name: 'Quote', lines: [{ description: 'Camera', paid: -5 }] }).error).toMatch(/paid/i);
+  });
+
+  test('imports the bid line cost onto the job at the customer price', () => {
+    const draft = jobDraftFromBid({
+      name: 'Cameras',
+      lines: [{ description: 'Camera', quantity: 2, paid: 100, estimate: 130 }],
+    });
+    expect(draft.chargeLines).toEqual([
+      { description: 'Camera', quantity: 2, price: 130, paid: 100 },
+    ]);
+  });
+
   test('imports the bid hourly rate onto a new job draft', () => {
     const draft = jobDraftFromBid({
       name: 'Panel service',

@@ -966,8 +966,9 @@ describe('CustomerDetail', () => {
 
     expect(within(bid).getByLabelText('Bid line description')).toHaveValue('Switch');
     expect(within(bid).getByLabelText('Bid quantity')).toHaveValue(1);
-    expect(within(bid).getByLabelText('Estimate')).toHaveValue(500);
-    expect(within(bid).getByLabelText('Estimate')).not.toHaveValue(180);
+    expect(within(bid).getByLabelText('Paid')).toHaveValue(180);
+    expect(within(bid).getByLabelText('Customer price')).toHaveValue(234);
+    expect(within(bid).getByLabelText('Customer price')).not.toHaveValue(500);
 
     expect(within(bid).getByText('On this bid, 1')).toBeInTheDocument();
     const added = within(bid).getByRole('button', { name: 'Add Switch to the bid line' });
@@ -988,7 +989,7 @@ describe('CustomerDetail', () => {
         expect.stringContaining('/api/customers/c1/bids'),
         expect.objectContaining({
           name: 'Cameras',
-          lines: [expect.objectContaining({ description: 'Switch', quantity: '3', estimate: 500 })],
+          lines: [expect.objectContaining({ description: 'Switch', quantity: '3', paid: 180, estimate: 234 })],
         }),
         expect.any(Object)
       );
@@ -1027,28 +1028,40 @@ describe('CustomerDetail', () => {
     expect(within(form).getAllByLabelText('Bid line description')).toHaveLength(1);
   });
 
-  test('quoted amount is the sum of each line quantity times its estimate', async () => {
+  test('quoted amount is the marked-up cost of each line', async () => {
     axios.post.mockResolvedValue({ data: { _id: 'b2' } });
     await renderPage();
 
     await userEvent.click(screen.getByRole('button', { name: 'Add bid' }));
     const form = screen.getByRole('form', { name: 'Bid' });
+    expect(within(form).getByLabelText('Markup %')).toHaveValue(30);
     await userEvent.type(within(form).getByLabelText('Bid line description'), 'Camera');
     await userEvent.type(within(form).getByLabelText('Bid quantity'), '4');
-    await userEvent.type(within(form).getByLabelText('Estimate'), '1800');
-    expect(within(form).getByLabelText('Quoted amount')).toHaveValue(7200);
+    await userEvent.type(within(form).getByLabelText('Paid'), '100');
+    expect(within(form).getByLabelText('Customer price')).toHaveValue(130);
+    expect(within(form).getByLabelText('Quoted amount')).toHaveValue(520);
+
+    await userEvent.clear(within(form).getByLabelText('Markup %'));
+    await userEvent.type(within(form).getByLabelText('Markup %'), '0');
+    expect(within(form).getByLabelText('Customer price')).toHaveValue(100);
+    expect(within(form).getByLabelText('Quoted amount')).toHaveValue(400);
+
+    await userEvent.clear(within(form).getByLabelText('Markup %'));
+    await userEvent.type(within(form).getByLabelText('Markup %'), '30');
+    expect(within(form).getByLabelText('Quoted amount')).toHaveValue(520);
 
     await userEvent.click(within(form).getByRole('button', { name: 'Add bid line' }));
     const descriptions = within(form).getAllByLabelText('Bid line description');
     const quantities = within(form).getAllByLabelText('Bid quantity');
-    const estimates = within(form).getAllByLabelText('Estimate');
+    const paid = within(form).getAllByLabelText('Paid');
     await userEvent.type(descriptions[1], 'Keypad');
     await userEvent.type(quantities[1], '1');
-    await userEvent.type(estimates[1], '50');
-    expect(within(form).getByLabelText('Quoted amount')).toHaveValue(7250);
+    await userEvent.type(paid[1], '50');
+    expect(within(form).getAllByLabelText('Customer price')[1]).toHaveValue(65);
+    expect(within(form).getByLabelText('Quoted amount')).toHaveValue(585);
 
     await userEvent.click(within(form).getAllByRole('button', { name: 'Remove bid line' })[1]);
-    expect(within(form).getByLabelText('Quoted amount')).toHaveValue(7200);
+    expect(within(form).getByLabelText('Quoted amount')).toHaveValue(520);
 
     await userEvent.type(within(form).getByLabelText('Bid name'), 'Cameras');
     await userEvent.click(within(form).getByRole('button', { name: 'Save bid' }));
@@ -1058,9 +1071,10 @@ describe('CustomerDetail', () => {
         expect.stringContaining('/api/customers/c1/bids'),
         expect.objectContaining({
           name: 'Cameras',
-          quotedAmount: 7200,
+          markupPercent: '30',
+          quotedAmount: 520,
           lines: [
-            expect.objectContaining({ description: 'Camera', quantity: '4', estimate: '1800' }),
+            expect.objectContaining({ description: 'Camera', quantity: '4', paid: '100', estimate: 130 }),
           ],
         }),
         expect.any(Object)
@@ -1074,9 +1088,11 @@ describe('CustomerDetail', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Add bid' }));
     const form = screen.getByRole('form', { name: 'Bid' });
+    await userEvent.clear(within(form).getByLabelText('Markup %'));
+    await userEvent.type(within(form).getByLabelText('Markup %'), '0');
     await userEvent.type(within(form).getByLabelText('Bid line description'), 'Camera');
     await userEvent.type(within(form).getByLabelText('Bid quantity'), '4');
-    await userEvent.type(within(form).getByLabelText('Estimate'), '1800');
+    await userEvent.type(within(form).getByLabelText('Paid'), '1800');
     const quoted = within(form).getByLabelText('Quoted amount');
     expect(quoted).toHaveValue(7200);
 
@@ -1118,9 +1134,12 @@ describe('CustomerDetail', () => {
       expect(within(form).getByLabelText('Hourly rate')).toHaveValue(120);
     });
 
+    await userEvent.clear(within(form).getByLabelText('Markup %'));
+    await userEvent.type(within(form).getByLabelText('Markup %'), '0');
     await userEvent.type(within(form).getByLabelText('Bid line description'), 'Keypad');
     await userEvent.type(within(form).getByLabelText('Bid quantity'), '1');
-    await userEvent.type(within(form).getByLabelText('Estimate'), '85');
+    await userEvent.type(within(form).getByLabelText('Paid'), '85');
+    expect(within(form).getByLabelText('Customer price')).toHaveValue(85);
     expect(within(form).getByLabelText('Quoted amount')).toHaveValue(85);
 
     await userEvent.clear(within(form).getByLabelText('Estimated hours'));

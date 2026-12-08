@@ -505,10 +505,13 @@ const customerSchema = new mongoose.Schema({
     linesTotal: { type: Number, default: 0 },
     estimatedHours: { type: Number, default: 0 },
     hourlyRate: { type: Number, default: 0 },
+    /** Percent added to each line's cost. 30 means the customer pays cost plus 30%. */
+    markupPercent: { type: Number, default: 30 },
     lines: [{
       description: String,
       quantity: Number,
       estimate: Number,
+      paid: Number,
     }],
     notes: { type: String, default: '' },
     planId: { type: String, default: '' },
