@@ -2,6 +2,7 @@
  * Shared bid document for project worksheets and customer quotes.
  * The printed price is the quote. Line estimates stay off the page and off job profit.
  */
+import axios from 'axios';
 import { jsPDF } from 'jspdf';
 import { strToU8, zipSync } from 'fflate';
 import {
@@ -15,6 +16,10 @@ import {
 
 jest.mock('jspdf', () => ({
   jsPDF: jest.fn(),
+}));
+
+jest.mock('axios', () => ({
+  get: jest.fn(() => Promise.reject(new Error('no template'))),
 }));
 
 function mockPdfDoc(pageHeight = 297) {
@@ -228,6 +233,66 @@ describe('renderBidDocument', () => {
     expect(acceptedIdx).toBeGreaterThan(nextStepsIdx);
   });
 
+  test('wraps a long description inside the page margins', () => {
+    const description = 'Outdoor cameras along the full north fence, the gate, and both corners of the shop.';
+    doc.splitTextToSize = jest.fn((value, width) => {
+      const text = String(value);
+      if (!text.startsWith('Description:')) return [text];
+      expect(width).toBe(182);
+      const size = 40;
+      const lines = [];
+      for (let index = 0; index < text.length; index += size) lines.push(text.slice(index, index + size));
+      return lines;
+    });
+    renderBidDocument(doc, buildCustomerBidDocument({
+      customer: { name: 'Jane Doe' },
+      bid: { name: 'Cameras', description, quoteNumber: 'A-1001-B0004', quotedAmount: 100 },
+      date: issuedOn,
+    }));
+
+    const descriptionCalls = doc.text.mock.calls.filter(
+      ([line]) => typeof line === 'string' && line.startsWith('Description:') || (
+        typeof line === 'string' && description.includes(line)
+      ),
+    );
+    const printed = descriptionCalls.map(([line]) => line);
+    expect(printed.length).toBeGreaterThan(1);
+    expect(printed.join('')).toBe(`Description: ${description}`);
+    expect(descriptionCalls.every(([, x]) => x === 14)).toBe(true);
+    expect(descriptionCalls[1][2]).toBeGreaterThan(descriptionCalls[0][2]);
+    expect(doc.text.mock.calls.some(([line]) => line === `Description: ${description}`)).toBe(false);
+  });
+
+  test('prints edited template wording in place of the standard lines', () => {
+    renderBidDocument(doc, buildCustomerBidDocument({
+      bid: { name: '', quotedAmount: 40, lines: [] },
+      date: issuedOn,
+    }), {
+      template: {
+        companyNameLine1: 'NORTH',
+        companyNameLine2: '',
+        descriptionLabel: 'Scope',
+        missingDescription: 'None given',
+        includedHeading: 'Covered:',
+        includedItems: ['- Cameras only'],
+        validFor: 'Valid for 14 days',
+        bidAmountLabel: 'Quote total',
+        contactLine: 'Write {email}',
+        email: 'office@example.com',
+      },
+    });
+    const lines = textLines(doc);
+    expect(lines).toContain('NORTH');
+    expect(lines).not.toContain('SECURITY');
+    expect(lines).toContain('Scope: None given');
+    expect(lines).toContain('Covered:');
+    expect(lines).toContain('- Cameras only');
+    expect(lines).not.toContain("What's Included:");
+    expect(lines.some((line) => line.includes('Valid for 14 days'))).toBe(true);
+    expect(lines).toContain('Quote total: $40.00');
+    expect(lines).toContain('Write office@example.com');
+  });
+
   test('prints an empty materials row and leaves missing contact as N/A', () => {
     renderBidDocument(doc, buildCustomerBidDocument({ bid: { name: '', quotedAmount: 0 }, date: issuedOn }));
     const lines = textLines(doc);
@@ -329,6 +394,7 @@ describe('openBidDocument', () => {
   beforeEach(() => {
     doc = mockPdfDoc(800);
     jsPDF.mockImplementation(() => doc);
+    axios.get.mockRejectedValue(new Error('no template'));
     global.URL.createObjectURL = jest.fn(() => 'blob:bid-pdf-url');
     window.open = jest.fn();
     global.fetch = jest.fn();
@@ -347,6 +413,41 @@ describe('openBidDocument', () => {
 
   afterEach(() => {
     global.Image = OriginalImage;
+  });
+
+  test('prints the saved template when the bid is generated', async () => {
+    axios.get.mockResolvedValue({
+      data: {
+        template: {
+          includedHeading: 'Covered:',
+          includedItems: ['- Cameras only'],
+          descriptionLabel: 'Scope',
+        },
+      },
+    });
+    const document = buildCustomerBidDocument({
+      customer: { name: 'Jane Doe' },
+      bid: {
+        name: 'Cameras',
+        description: 'Four outdoor cameras',
+        quoteNumber: 'A-1001-B0004',
+        quotedAmount: 9100,
+        lines: [],
+      },
+      date: issuedOn,
+    });
+
+    await openBidDocument(document);
+
+    expect(axios.get).toHaveBeenCalledWith(
+      expect.stringContaining('/api/settings/bid-template'),
+      expect.any(Object),
+    );
+    const lines = textLines(doc);
+    expect(lines).toContain('Covered:');
+    expect(lines).toContain('- Cameras only');
+    expect(lines).toContain('Scope: Four outdoor cameras');
+    expect(lines).not.toContain("What's Included:");
   });
 
   test('opens the quote in a new tab and reuses the issued quote number', async () => {

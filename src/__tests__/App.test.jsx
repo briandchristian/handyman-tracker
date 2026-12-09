@@ -55,6 +55,12 @@ jest.mock('../components/BidAlertSettings', () => {
   };
 });
 
+jest.mock('../components/BidTemplate', () => {
+  return function MockBidTemplate() {
+    return <div data-testid="bid-template-component">Bid template</div>;
+  };
+});
+
 jest.mock('../components/QuickPicks', () => {
   return function MockQuickPicks() {
     return <div data-testid="quick-picks-component">Quick picks</div>;
@@ -220,6 +226,7 @@ describe('App Component', () => {
         '/subcontractor/new',
         '/subcontractor/wo1',
         '/quick-picks',
+        '/bid-template',
       ];
 
       protectedRoutes.forEach((route) => {
@@ -251,6 +258,7 @@ describe('App Component', () => {
         { path: '/subcontractor/new', testId: 'subcontractor-work-order-component' },
         { path: '/subcontractor/wo1', testId: 'subcontractor-work-order-component' },
         { path: '/quick-picks', testId: 'quick-picks-component' },
+        { path: '/bid-template', testId: 'bid-template-component' },
       ];
 
       authenticatedRoutes.forEach(({ path, testId }) => {

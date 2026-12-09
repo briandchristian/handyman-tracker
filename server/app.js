@@ -53,6 +53,7 @@ import { inventoryItemsFromBidLines, inventoryConflictMessage } from '../src/uti
 import { mergedInventoryFields } from '../src/utils/inventoryIdentity.js';
 import { supplierPriceLookupAccount } from '../src/utils/adiIntegration.js';
 import { matchingQuickPick, normalizeQuickPick, orderQuickPicks } from '../src/utils/quickPicks.js';
+import { normalizeBidTemplate } from '../src/utils/bidTemplate.js';
 import {
   filterBrinksPriceList,
   parseBrinksPriceCsv,
@@ -581,6 +582,14 @@ const companyLaborSettingsSchema = new mongoose.Schema({
   customerLaborRate: { type: Number, default: 120 },
 });
 const CompanyLaborSettings = mongoose.model('CompanyLaborSettings', companyLaborSettingsSchema);
+
+// Wording printed on every generated bid. One document for the company.
+const BID_TEMPLATE_KEY = 'bid-template';
+const bidTemplateSettingsSchema = new mongoose.Schema({
+  key: { type: String, required: true, unique: true, default: BID_TEMPLATE_KEY },
+  template: { type: mongoose.Schema.Types.Mixed, default: () => ({}) },
+});
+const BidTemplateSettings = mongoose.model('BidTemplateSettings', bidTemplateSettingsSchema);
 
 const activitySchema = new mongoose.Schema({
   at: { type: Date, default: Date.now },
@@ -1456,6 +1465,36 @@ app.put('/api/settings/company-labor', authMiddleware, adminMiddleware, async (r
   } catch (err) {
     console.error('Error saving company labor rate:', err);
     res.status(500).json({ msg: 'Server error', error: err.message });
+  }
+});
+
+app.get('/api/settings/bid-template', authMiddleware, staffMiddleware, async (req, res) => {
+  try {
+    const settings = await BidTemplateSettings.findOne({ key: BID_TEMPLATE_KEY }).lean();
+    res.json({ template: normalizeBidTemplate(settings?.template) });
+  } catch (err) {
+    console.error('Error loading bid template:', err);
+    res.status(500).json({ msg: 'Server error loading the bid template' });
+  }
+});
+
+app.put('/api/settings/bid-template', authMiddleware, staffMiddleware, async (req, res) => {
+  try {
+    const template = normalizeBidTemplate(req.body?.template);
+    const settings = await BidTemplateSettings.findOneAndUpdate(
+      { key: BID_TEMPLATE_KEY },
+      { key: BID_TEMPLATE_KEY, template },
+      { upsert: true, new: true },
+    );
+    await recordActivity(req, {
+      action: 'updated the bid template',
+      entityType: 'bid-template',
+      entityId: settings._id,
+    });
+    res.json({ template: normalizeBidTemplate(settings.template), msg: 'Bid template saved.' });
+  } catch (err) {
+    console.error('Error saving bid template:', err);
+    res.status(500).json({ msg: 'Server error saving the bid template' });
   }
 });
 

@@ -94,6 +94,13 @@ async function openJobQuickPicks() {
   }
 }
 
+async function openBidQuickPicks(scope = screen) {
+  const toggle = scope.getByRole('button', { name: 'Bid quick picks' });
+  if (toggle.getAttribute('aria-expanded') !== 'true') {
+    await userEvent.click(toggle);
+  }
+}
+
 describe('CustomerDetail', () => {
   let mockPdfDoc;
   let OriginalImage;
@@ -997,6 +1004,46 @@ describe('CustomerDetail', () => {
     });
   });
 
+  test('keeps the bid quick pick list closed until it is opened while editing a bid', async () => {
+    axios.get.mockImplementation((url) => {
+      if (String(url).includes('/api/quick-picks')) {
+        return Promise.resolve({
+          data: {
+            quickPicks: [{
+              _id: 'qp1',
+              description: 'Switch',
+              sku: 'SW-1',
+              price: 500,
+              paid: 180,
+            }],
+          },
+        });
+      }
+      return Promise.resolve({ data: customer });
+    });
+    await renderPage();
+
+    const row = await screen.findByTestId('bid-row-b1');
+    await userEvent.click(within(row).getByRole('button', { name: 'Edit' }));
+    const form = screen.getByRole('form', { name: 'Bid' });
+    const toggle = within(form).getByRole('button', { name: 'Bid quick picks' });
+
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(within(form).queryByRole('list', { name: 'Bid quick picks' })).not.toBeInTheDocument();
+    expect(within(form).getByLabelText('Bid quick pick')).not.toBeVisible();
+
+    await userEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(await within(form).findByRole('list', { name: 'Bid quick picks' })).toBeVisible();
+    expect(within(form).getByLabelText('Bid quick pick')).toBeVisible();
+    expect(within(form).getByRole('button', { name: 'Add Switch to the bid line' })).toBeVisible();
+
+    await userEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(within(form).queryByRole('list', { name: 'Bid quick picks' })).not.toBeInTheDocument();
+    expect(within(form).getByLabelText('Bid quick pick')).not.toBeVisible();
+  });
+
   test('adds a quick pick onto a bid line as the description and estimate', async () => {
     axios.get.mockImplementation((url) => {
       if (String(url).includes('/api/quick-picks')) {
@@ -1023,6 +1070,8 @@ describe('CustomerDetail', () => {
     expect(within(bidsHeading.parentElement.parentElement).queryByRole('button', { name: 'Add bid' })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Add bid' }));
     const bid = screen.getByRole('form', { name: 'Bid' });
+    expect(within(bid).getByRole('button', { name: 'Bid quick picks' })).toHaveAttribute('aria-expanded', 'false');
+    await openBidQuickPicks(within(bid));
     expect(await within(bid).findByRole('option', { name: /Switch · SW-1/ })).toBeInTheDocument();
     await userEvent.selectOptions(within(bid).getByLabelText('Bid quick pick'), 'qp1');
 

@@ -9,6 +9,7 @@
  * Generate bid prints the shared bid document from these lines and the quoted amount.
  * Quick pick stores a line's description, SKU, price, and paid amount for the next job.
  * On a job, that list stays closed until Quick picks is opened.
+ * On a bid being edited, Bid quick picks stays closed until that heading is opened.
  * A pick already on the job is grayed out, shows how many are on the ticket, and cannot be added again.
  * A pick already on the bid is grayed out the same way and shows how many are on the quote.
  * That bid line's quantity stays editable.
@@ -1961,6 +1962,7 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
                 {bidForm.quotedEdited ? ' · Quoted amount was typed by hand' : ' · Included in quoted amount'}
               </p>
             ) : null}
+            <SectionToggle nested title="Bid quick picks">
             <p className="mb-2 text-sm leading-relaxed text-slate-600">
               Add to line fills an empty bid line, or adds another line when this one already has a different part.
               A part already on this bid is grayed out and shows how many are on the quote.
@@ -2020,6 +2022,7 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
                 };
               }}
             </QuickPickList>
+            </SectionToggle>
             {bidForm.lines.map((line, index) => {
               const bidLine = bidLineTones(line);
               const jumped = Boolean(line.lineId) && jumpedLineIds.has(String(line.lineId));

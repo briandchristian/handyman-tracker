@@ -40,6 +40,7 @@ describe('StaffNav', () => {
 
     expect(screen.getByRole('link', { name: 'Bid alerts' })).toHaveAttribute('href', '/admin/bid-alerts');
     expect(screen.getByRole('link', { name: 'Quick picks' })).toHaveAttribute('href', '/quick-picks');
+    expect(screen.getByRole('link', { name: 'Bid template' })).toHaveAttribute('href', '/bid-template');
     expect(screen.getByRole('link', { name: 'Part price' })).toHaveAttribute('href', '/inventory#adi-price');
     expect(screen.getByRole('link', { name: 'Suppliers' })).toHaveAttribute('href', '/suppliers');
     expect(screen.getByRole('link', { name: 'Subcontractor' })).toHaveAttribute('href', '/subcontractor');
@@ -90,6 +91,7 @@ describe('StaffNav', () => {
     expect(screen.queryByRole('link', { name: 'Bid alerts' })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'History' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Quick picks' })).toHaveAttribute('href', '/quick-picks');
+    expect(screen.getByRole('link', { name: 'Bid template' })).toHaveAttribute('href', '/bid-template');
   });
 
   test('marks More when the current page lives in that menu', () => {

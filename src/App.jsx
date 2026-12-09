@@ -11,6 +11,7 @@ import JobDraftReturn from './components/JobDraftReturn';
 import ProjectDetails from './components/ProjectDetails';
 import UserManagement from './components/UserManagement';
 import BidAlertSettings from './components/BidAlertSettings';
+import BidTemplate from './components/BidTemplate';
 import QuickPicks from './components/QuickPicks';
 import Suppliers from './components/Suppliers';
 import PurchaseOrders from './components/PurchaseOrders';
@@ -185,6 +186,20 @@ function App() {
                 <BidAlertSettings />
               ) : (
                 <Navigate to={isStaff ? '/dashboard' : '/customer'} />
+              )
+            ) : (
+              <Navigate to="/login" />
+            )
+          }
+        />
+        <Route
+          path="/bid-template"
+          element={
+            token ? (
+              !isCustomer ? (
+                <BidTemplate />
+              ) : (
+                <Navigate to="/customer" />
               )
             ) : (
               <Navigate to="/login" />

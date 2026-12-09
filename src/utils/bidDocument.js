@@ -2,52 +2,19 @@
  * Bid PDF shared by the project worksheet and a customer quote.
  * The printed price is the quoted amount. Line estimates are worksheet math
  * and stay off the page. A quote does not become job revenue.
+ * Description wraps inside the left and right margins.
+ * Wording other than the customer's own fields comes from the bid template.
  */
 import { format } from 'date-fns';
 import { jsPDF } from 'jspdf';
+import axios from 'axios';
 import { strFromU8, unzipSync } from 'fflate';
+import API_BASE_URL from '../config/api';
 import { adiItemNumberFromSku } from './adiIntegration.js';
+import { applyContactLine, normalizeBidTemplate } from './bidTemplate.js';
 import { jobQuotedAmount } from '../../server/lib/accountingSummary.js';
 
-/**
- * Company header block for generated bid PDFs (aligned with CHRISTIAN SECURITY SERVICES BID template).
- * Logo uses /logo.png with preserved aspect ratio; text fills the rest of the header row.
- */
-const BID_PDF_COMPANY = {
-  nameLine1: 'CHRISTIAN',
-  nameLine2: 'SECURITY',
-  nameLine3: 'SERVICES',
-  subtitle: 'ALARM SYSTEM CONTRACTOR',
-  license: 'Tennessee Alarm Systems Contractor License #: 2622',
-  phone: '(931) 279-7879',
-};
-
 export const MONITORING_AGREEMENT_DOCX_URL = '/ALARM MONITORING SERVICES AGREEMENT.docx';
-
-const INCLUDED = [
-  '- All equipment and materials',
-  '- Professional installation (typically 1 day)',
-  '- Testing and walkthrough',
-  '- Full programming, testing, and on-site training',
-  '- 1-year equipment warranty + lifetime installation labor warranty',
-];
-
-const EXCLUDED = [
-  '- Monitoring (separate contract, ~$35 /month)',
-  '- Any electrical upgrades or drywall repairs',
-  '- Local permits (if required beyond low-voltage)',
-];
-
-const PAYMENT_TERMS = [
-  '- 50% deposit to schedule and order equipment',
-  '- Balance due on completion (after testing and your approval)',
-];
-
-const CLARIFICATIONS = [
-  'Limitation of Liability: Contractor’s total liability for any claims arising from this project is capped at the total contract value.',
-  'Waiver of Damages: Contractor is not liable for any indirect, incidental, or consequential damages, including loss of profits or business interruption.',
-  'Pricing & Validity: This bid is an estimate based on provided specifications and remains valid for 30 days. Final pricing is subject to a mutually signed agreement and may be adjusted for unforeseen site conditions or scope changes.',
-];
 
 function money(value) {
   return Math.round((Number(value) || 0) * 100) / 100;
@@ -173,7 +140,8 @@ function classifyContractLine(line) {
   return { type: 'paragraph', text: trimmed };
 }
 
-export function layoutBidPdfHeader(doc, headerLogo, left, right, headerY) {
+export function layoutBidPdfHeader(doc, headerLogo, left, right, headerY, template) {
+  const company = normalizeBidTemplate(template);
   const maxLogoW = 42;
   const maxLogoH = 32;
   let drawW = 0;
@@ -192,26 +160,27 @@ export function layoutBidPdfHeader(doc, headerLogo, left, right, headerY) {
 
   doc.setFontSize(12);
   doc.setFont('helvetica', 'bold');
-  doc.text(BID_PDF_COMPANY.nameLine1, textX, ty);
-  ty += 6;
-  doc.text(BID_PDF_COMPANY.nameLine2, textX, ty);
-  ty += 6;
-  doc.text(BID_PDF_COMPANY.nameLine3, textX, ty);
-  ty += 7;
+  const names = [company.companyNameLine1, company.companyNameLine2, company.companyNameLine3]
+    .map((line) => String(line || '').trim())
+    .filter(Boolean);
+  names.forEach((line, index) => {
+    doc.text(line, textX, ty);
+    ty += index === names.length - 1 ? 7 : 6;
+  });
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
-  const subLines = doc.splitTextToSize(BID_PDF_COMPANY.subtitle, textMaxW);
-  subLines.forEach((line) => {
-    doc.text(line, textX, ty);
-    ty += 4.5;
-  });
-  const licLines = doc.splitTextToSize(BID_PDF_COMPANY.license, textMaxW);
-  licLines.forEach((line) => {
-    doc.text(line, textX, ty);
-    ty += 4.5;
-  });
-  doc.text(BID_PDF_COMPANY.phone, textX, ty);
-  ty += 6;
+  const writeHeaderLines = (value) => {
+    const text = String(value || '').trim();
+    if (!text) return;
+    doc.splitTextToSize(text, textMaxW).forEach((line) => {
+      doc.text(line, textX, ty);
+      ty += 4.5;
+    });
+  };
+  writeHeaderLines(company.subtitle);
+  writeHeaderLines(company.license);
+  writeHeaderLines(company.phone);
+  ty += 1.5;
 
   return Math.max(ty, headerY + drawH) + 8;
 }
@@ -239,27 +208,45 @@ async function loadMonitoringAgreementLines() {
   }
 }
 
-function writeLines(doc, lines, left, cursor, ensurePageSpace) {
-  doc.setFont('helvetica', 'normal');
+function writeWrapped(doc, text, x, width, cursor, ensurePageSpace, step) {
+  const parts = doc.splitTextToSize(String(text ?? ''), Math.max(width, 1));
+  const lines = Array.isArray(parts) && parts.length ? parts : [String(text ?? '')];
   lines.forEach((line) => {
-    ensurePageSpace(6);
-    doc.text(line, left + 2, cursor.y);
-    cursor.y += 5;
+    ensurePageSpace(step + 1);
+    doc.text(line, x, cursor.y);
+    cursor.y += step;
   });
+}
+
+function writeSection(doc, heading, lines, left, right, cursor, ensurePageSpace) {
+  const items = (Array.isArray(lines) ? lines : []).filter((line) => String(line).trim());
+  if (!String(heading || '').trim() && items.length === 0) return;
+  doc.setFontSize(11);
+  if (String(heading || '').trim()) {
+    doc.setFont('helvetica', 'bold');
+    writeWrapped(doc, heading, left, right - left, cursor, ensurePageSpace, 6);
+  }
+  doc.setFont('helvetica', 'normal');
+  items.forEach((line) => {
+    writeWrapped(doc, line, left + 2, right - left - 2, cursor, ensurePageSpace, 5);
+  });
+  cursor.y += 3;
 }
 
 /**
  * Draw the bid: header, quote line, customer, materials, price, terms, and signature.
  * Monitoring agreement text is optional and starts on its own page.
  */
-export function renderBidDocument(doc, document = {}, { headerLogo = null, agreementLines = [] } = {}) {
+export function renderBidDocument(doc, document = {}, { headerLogo = null, agreementLines = [], template } = {}) {
+  const wording = normalizeBidTemplate(template);
   const pageWidth = doc.internal.pageSize.getWidth();
   const pageHeight = doc.internal.pageSize.getHeight();
   const left = 14;
   const right = pageWidth - 14;
+  const contentWidth = right - left;
   const bottomMargin = 14;
   const defaultTopY = 20;
-  const cursor = { y: layoutBidPdfHeader(doc, headerLogo, left, right, 10) };
+  const cursor = { y: layoutBidPdfHeader(doc, headerLogo, left, right, 10, wording) };
 
   const ensurePageSpace = (neededHeight = 8) => {
     if (cursor.y + neededHeight > pageHeight - bottomMargin) {
@@ -269,7 +256,7 @@ export function renderBidDocument(doc, document = {}, { headerLogo = null, agree
   };
 
   const issued = issuedDate(document.date);
-  const quoteMetaLine = `Date: ${format(issued, 'M/d/yyyy')} | Quote #: ${document.quoteNumber ?? ''} | Valid for 30 days`;
+  const quoteMetaLine = `${wording.dateLabel}: ${format(issued, 'M/d/yyyy')} | ${wording.quoteLabel}: ${document.quoteNumber ?? ''} | ${wording.validFor}`;
   doc.setFontSize(10);
   doc.setFont('helvetica', 'normal');
   ensurePageSpace(8);
@@ -279,19 +266,20 @@ export function renderBidDocument(doc, document = {}, { headerLogo = null, agree
   doc.setFontSize(18);
   doc.setFont('helvetica', 'normal');
   ensurePageSpace(9);
-  doc.text(`Bid: ${document.customerName || 'N/A'}`, left, cursor.y);
+  doc.text(`${wording.bidLabel}: ${document.customerName || wording.missingValue}`, left, cursor.y);
   cursor.y += 9;
 
   doc.setFontSize(11);
-  ensurePageSpace(28);
-  doc.text(`Project: ${document.projectName || 'N/A'}`, left, cursor.y);
+  ensurePageSpace(21);
+  doc.text(`${wording.projectLabel}: ${document.projectName || wording.missingValue}`, left, cursor.y);
   cursor.y += 7;
-  doc.text(`Address: ${document.address || 'N/A'}`, left, cursor.y);
+  doc.text(`${wording.addressLabel}: ${document.address || wording.missingValue}`, left, cursor.y);
   cursor.y += 7;
-  doc.text(`Phone: ${document.phone || 'N/A'}`, left, cursor.y);
+  doc.text(`${wording.phoneLabel}: ${document.phone || wording.missingValue}`, left, cursor.y);
   cursor.y += 7;
-  doc.text(`Description: ${document.description || 'No description'}`, left, cursor.y);
-  cursor.y += 7;
+  const descriptionText = `${wording.descriptionLabel}: ${document.description || wording.missingDescription}`;
+  writeWrapped(doc, descriptionText, left, contentWidth, cursor, ensurePageSpace, 6);
+  cursor.y += 1;
   doc.setDrawColor(38, 131, 198);
   doc.line(left, cursor.y, right, cursor.y);
   cursor.y += 8;
@@ -299,8 +287,7 @@ export function renderBidDocument(doc, document = {}, { headerLogo = null, agree
   if (document.proposedSystemText) {
     ensurePageSpace(16);
     doc.setFont('helvetica', 'bold');
-    doc.text('Proposed System:', left, cursor.y);
-    cursor.y += 6;
+    writeWrapped(doc, wording.proposedSystemLabel, left, contentWidth, cursor, ensurePageSpace, 6);
     doc.setFont('helvetica', 'normal');
     doc.splitTextToSize(document.proposedSystemText, right - left).forEach((line) => {
       ensurePageSpace(6);
@@ -312,8 +299,7 @@ export function renderBidDocument(doc, document = {}, { headerLogo = null, agree
 
   ensurePageSpace(12);
   doc.setFontSize(13);
-  doc.text('Materials', left, cursor.y);
-  cursor.y += 8;
+  writeWrapped(doc, wording.materialsHeading, left, contentWidth, cursor, ensurePageSpace, 8);
   doc.setFontSize(10.5);
 
   const materials = Array.isArray(document.lines) ? document.lines : [];
@@ -340,9 +326,9 @@ export function renderBidDocument(doc, document = {}, { headerLogo = null, agree
     doc.line(left + itemColW, cursor.y, left + itemColW, cursor.y + headerH);
     doc.line(right - qtyColW, cursor.y, right - qtyColW, cursor.y + headerH);
     doc.setTextColor(255, 255, 255);
-    doc.text('Item', itemX, cursor.y + 5.3);
-    doc.text('Description', descX, cursor.y + 5.3);
-    doc.text('Quantity', qtyX, cursor.y + 5.3, { align: 'right' });
+    doc.text(wording.itemColumn, itemX, cursor.y + 5.3);
+    doc.text(wording.descriptionColumn, descX, cursor.y + 5.3);
+    doc.text(wording.quantityColumn, qtyX, cursor.y + 5.3, { align: 'right' });
     doc.setTextColor(0, 0, 0);
     cursor.y += headerH;
   };
@@ -353,14 +339,14 @@ export function renderBidDocument(doc, document = {}, { headerLogo = null, agree
     doc.rect(left, cursor.y, tableWidth, rowH);
     doc.line(left + itemColW, cursor.y, left + itemColW, cursor.y + rowH);
     doc.line(right - qtyColW, cursor.y, right - qtyColW, cursor.y + rowH);
-    doc.text('-', itemX, cursor.y + rowPadY + 3.8);
-    doc.text('No materials listed', descX, cursor.y + rowPadY + 3.8);
+    doc.text(wording.emptyItem, itemX, cursor.y + rowPadY + 3.8);
+    doc.text(wording.emptyMaterials, descX, cursor.y + rowPadY + 3.8);
     doc.text('0', qtyX, cursor.y + rowPadY + 3.8, { align: 'right' });
     cursor.y += rowH;
   } else {
     materials.forEach((line, index) => {
       const partNumber = adiItemNumberFromSku(line.sku);
-      const label = line.description || 'Material';
+      const label = line.description || wording.materialFallback;
       const descText = partNumber ? `${label} · ${partNumber}` : label;
       const descLines = doc.splitTextToSize(descText, descColW - 4);
       const rowH = Math.max(rowPadY * 2 + (descLines.length * lineH), rowPadY * 2 + lineH);
@@ -389,81 +375,60 @@ export function renderBidDocument(doc, document = {}, { headerLogo = null, agree
   doc.setFontSize(12);
   ensurePageSpace(8);
   doc.setTextColor(38, 131, 198);
-  doc.text(`Bid Amount: $${(Number(document.bidAmount) || 0).toFixed(2)}`, left, cursor.y);
+  writeWrapped(
+    doc,
+    `${wording.bidAmountLabel}: $${(Number(document.bidAmount) || 0).toFixed(2)}`,
+    left,
+    contentWidth,
+    cursor,
+    ensurePageSpace,
+    6,
+  );
   doc.setTextColor(0, 0, 0);
-  cursor.y += 6;
   ensurePageSpace(10);
   doc.setDrawColor(38, 131, 198);
   doc.line(left, cursor.y, right, cursor.y);
   cursor.y += 8;
 
   doc.setFontSize(11);
-  doc.setFont('helvetica', 'bold');
-  ensurePageSpace(8);
-  doc.text("What's Included:", left, cursor.y);
-  cursor.y += 6;
-  writeLines(doc, INCLUDED, left, cursor, ensurePageSpace);
-  cursor.y += 3;
+  writeSection(doc, wording.includedHeading, wording.includedItems, left, right, cursor, ensurePageSpace);
+  writeSection(doc, wording.excludedHeading, wording.excludedItems, left, right, cursor, ensurePageSpace);
+  writeSection(doc, wording.paymentHeading, wording.paymentItems, left, right, cursor, ensurePageSpace);
 
   doc.setFont('helvetica', 'bold');
-  ensurePageSpace(8);
-  doc.text("What's Not Included:", left, cursor.y);
-  cursor.y += 6;
-  writeLines(doc, EXCLUDED, left, cursor, ensurePageSpace);
-  cursor.y += 3;
-
-  doc.setFont('helvetica', 'bold');
-  ensurePageSpace(8);
-  doc.text('Payment Terms:', left, cursor.y);
-  cursor.y += 6;
-  writeLines(doc, PAYMENT_TERMS, left, cursor, ensurePageSpace);
-  cursor.y += 3;
-
-  doc.setFont('helvetica', 'bold');
-  ensurePageSpace(8);
-  doc.text('Clarifications & Project Assumptions:', left, cursor.y);
-  cursor.y += 6;
+  doc.setFontSize(11);
+  writeWrapped(doc, wording.clarificationsHeading, left, contentWidth, cursor, ensurePageSpace, 6);
   doc.setFont('helvetica', 'normal');
-  CLARIFICATIONS.forEach((line) => {
-    doc.splitTextToSize(line, right - left).forEach((wrapped) => {
-      ensurePageSpace(6);
-      doc.text(wrapped, left, cursor.y);
-      cursor.y += 5;
-    });
+  wording.clarifications.forEach((line) => {
+    writeWrapped(doc, line, left, contentWidth, cursor, ensurePageSpace, 5);
     cursor.y += 2;
   });
-  cursor.y += 4;
+  cursor.y += 2;
 
   doc.setFont('helvetica', 'bold');
-  ensurePageSpace(8);
-  doc.text('Next Steps:', left, cursor.y);
-  cursor.y += 6;
+  writeWrapped(doc, wording.nextStepsHeading, left, contentWidth, cursor, ensurePageSpace, 6);
   doc.setFont('helvetica', 'normal');
-  ensurePageSpace(8);
-  const nextStepsLine = "Accept by signing below or contacting us. We'll schedule a final walkthrough if needed. We look forward to protecting you!";
-  doc.splitTextToSize(nextStepsLine, right - left).forEach((line) => {
-    ensurePageSpace(6);
-    doc.text(line, left, cursor.y);
-    cursor.y += 5;
+  String(wording.nextSteps || '').split(/\r?\n/).forEach((paragraph) => {
+    if (!paragraph.trim()) {
+      cursor.y += 2;
+      return;
+    }
+    writeWrapped(doc, paragraph, left, contentWidth, cursor, ensurePageSpace, 5);
   });
   cursor.y += 6;
 
   doc.setFont('helvetica', 'bold');
-  ensurePageSpace(8);
-  doc.text('Accepted & Agreed:', left, cursor.y);
-  cursor.y += 7;
+  writeWrapped(doc, wording.acceptedHeading, left, contentWidth, cursor, ensurePageSpace, 6);
+  cursor.y += 1;
   doc.setFont('helvetica', 'normal');
-  ensurePageSpace(8);
-  doc.text('Customer Signature: ____________________________ Date: _______________', left, cursor.y);
-  cursor.y += 7;
-  ensurePageSpace(8);
-  doc.text('Contractor:', left, cursor.y);
-  cursor.y += 6;
-  ensurePageSpace(8);
-  doc.text('Name/Title ____________________________ Date: _______________', left, cursor.y);
-  cursor.y += 7;
-  ensurePageSpace(8);
-  doc.text(`Phone: ${BID_PDF_COMPANY.phone} | Email: brian_christian@hotmail.com`, left, cursor.y);
+  writeWrapped(doc, wording.customerSignature, left, contentWidth, cursor, ensurePageSpace, 6);
+  cursor.y += 1;
+  doc.setFont('helvetica', 'bold');
+  writeWrapped(doc, wording.contractorLabel, left, contentWidth, cursor, ensurePageSpace, 6);
+  doc.setFont('helvetica', 'normal');
+  writeWrapped(doc, wording.contractorSignature, left, contentWidth, cursor, ensurePageSpace, 6);
+  cursor.y += 1;
+  writeWrapped(doc, applyContactLine(wording), left, contentWidth, cursor, ensurePageSpace, 6);
 
   if (!document.includeMonitoringAgreement) return;
 
@@ -474,12 +439,12 @@ export function renderBidDocument(doc, document = {}, { headerLogo = null, agree
   doc.rect(left, cursor.y - 6, right - left, 22, 'FD');
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(13);
-  doc.text('Attachment A', left + (right - left) / 2, cursor.y + 1, { align: 'center' });
+  doc.text(wording.attachmentTitle, left + (right - left) / 2, cursor.y + 1, { align: 'center' });
   doc.setFontSize(11);
-  doc.text('Monitoring Agreement Contract', left + (right - left) / 2, cursor.y + 8, { align: 'center' });
+  doc.text(wording.attachmentHeading, left + (right - left) / 2, cursor.y + 8, { align: 'center' });
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9.5);
-  doc.text('Attached to Bid - Optional Addendum', left + (right - left) / 2, cursor.y + 14, { align: 'center' });
+  doc.text(wording.attachmentNote, left + (right - left) / 2, cursor.y + 14, { align: 'center' });
   cursor.y += 24;
   doc.setDrawColor(22, 58, 120);
   doc.line(left, cursor.y, right, cursor.y);
@@ -487,14 +452,14 @@ export function renderBidDocument(doc, document = {}, { headerLogo = null, agree
 
   doc.setFont('helvetica', 'bold');
   ensurePageSpace(8);
-  doc.text('Monitoring Agreement Contract', left, cursor.y);
+  doc.text(wording.attachmentHeading, left, cursor.y);
   cursor.y += 7;
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(10);
 
   const linesToRender = agreementLines.length > 0
     ? agreementLines
-    : ['Monitoring agreement source file could not be parsed.'];
+    : [wording.agreementMissing];
 
   linesToRender.forEach((line) => {
     const classified = classifyContractLine(line);
@@ -524,14 +489,32 @@ export function renderBidDocument(doc, document = {}, { headerLogo = null, agree
   });
 }
 
+/** Saved bid wording. A missing or failed load keeps the standard wording. */
+export async function loadBidTemplate() {
+  try {
+    const token = typeof localStorage !== 'undefined' ? localStorage.getItem('token') : '';
+    const res = await axios.get(`${API_BASE_URL}/api/settings/bid-template`, {
+      headers: { Authorization: `Bearer ${token || ''}` },
+    });
+    const saved = res?.data?.template;
+    if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return normalizeBidTemplate();
+    return normalizeBidTemplate(saved);
+  } catch {
+    return normalizeBidTemplate();
+  }
+}
+
 /** Open the bid PDF in a new tab. A later generate reuses the quote number already on the document. */
 export async function openBidDocument(document) {
   const doc = new jsPDF();
-  const headerLogo = await loadBidHeaderImage();
+  const [headerLogo, template] = await Promise.all([
+    loadBidHeaderImage(),
+    loadBidTemplate(),
+  ]);
   const agreementLines = document?.includeMonitoringAgreement
     ? await loadMonitoringAgreementLines()
     : [];
-  renderBidDocument(doc, document, { headerLogo, agreementLines });
+  renderBidDocument(doc, document, { headerLogo, agreementLines, template });
   const pdfUrl = URL.createObjectURL(doc.output('blob'));
   window.open(pdfUrl, '_blank');
   return doc;

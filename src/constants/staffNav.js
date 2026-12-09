@@ -15,6 +15,7 @@ export const STAFF_NAV_ITEMS = [
   { name: 'Accounting', path: '/accounting', icon: '💵', primary: true },
   { name: 'Part price', path: '/inventory#adi-price', icon: '💲' },
   { name: 'Quick picks', path: '/quick-picks', icon: '⚡' },
+  { name: 'Bid template', path: '/bid-template', icon: '📄' },
   { name: 'Suppliers', path: '/suppliers', icon: '🏪' },
   { name: 'Subcontractor', path: '/subcontractor', icon: '🛠️' },
   { name: 'History', menuName: 'Installation History', path: '/installation-history', icon: '📜' },
