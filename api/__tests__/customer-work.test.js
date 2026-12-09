@@ -700,4 +700,85 @@ describe('customer job tickets, bids, and projects', () => {
     expect(res.body.msg).toMatch(/supplier/i);
     expect(await mongoose.model('InventoryItem').countDocuments({ sku: 'SW-2' })).toBe(0);
   });
+
+  test('archives a bid and restores it without deleting the quote', async () => {
+    const customer = await createCustomer();
+    const created = await request(app)
+      .post(`/api/customers/${customer._id}/bids`)
+      .set(auth())
+      .send({ name: 'Cameras and access', quotedAmount: 9100 });
+    expect(created.status).toBe(201);
+    const bidId = created.body._id;
+
+    const archived = await request(app)
+      .post(`/api/customers/${customer._id}/bids/${bidId}/archive`)
+      .set(auth())
+      .send();
+    expect(archived.status).toBe(200);
+    expect(archived.body.archivedAt).toBeTruthy();
+    expect(archived.body.name).toBe('Cameras and access');
+
+    const stored = await mongoose.model('Customer').findById(customer._id);
+    expect(stored.bids).toHaveLength(1);
+    expect(stored.bids[0].archivedAt).toBeTruthy();
+
+    const restored = await request(app)
+      .post(`/api/customers/${customer._id}/bids/${bidId}/restore`)
+      .set(auth())
+      .send();
+    expect(restored.status).toBe(200);
+    expect(restored.body.archivedAt).toBeFalsy();
+    const after = await mongoose.model('Customer').findById(customer._id);
+    expect(after.bids[0].archivedAt).toBeFalsy();
+  });
+
+  test('archives a paid job and refuses a job that is still open', async () => {
+    const customer = await createCustomer();
+    const openJob = await request(app)
+      .post(`/api/customers/${customer._id}/service-jobs`)
+      .set(auth())
+      .send({ name: 'Replace keypad', status: 'scheduled' });
+    expect(openJob.status).toBe(201);
+
+    const refused = await request(app)
+      .post(`/api/customers/${customer._id}/service-jobs/${openJob.body._id}/archive`)
+      .set(auth())
+      .send();
+    expect(refused.status).toBe(400);
+    expect(refused.body.msg).toMatch(/paid/i);
+
+    const paidJob = await request(app)
+      .post(`/api/customers/${customer._id}/service-jobs`)
+      .set(auth())
+      .send({
+        name: 'Gate service',
+        status: 'paid',
+        completedDate: '2026-12-01',
+        paidAmount: 160,
+        paidDate: '2026-12-02',
+        hoursWorked: 1,
+        hourlyRate: 75,
+        chargeLines: [{ description: 'Keypad', quantity: 1, price: 85 }],
+      });
+    expect(paidJob.status).toBe(201);
+
+    const archived = await request(app)
+      .post(`/api/customers/${customer._id}/service-jobs/${paidJob.body._id}/archive`)
+      .set(auth())
+      .send();
+    expect(archived.status).toBe(200);
+    expect(archived.body.archivedAt).toBeTruthy();
+    expect(archived.body.status).toBe('paid');
+
+    const restored = await request(app)
+      .post(`/api/customers/${customer._id}/service-jobs/${paidJob.body._id}/restore`)
+      .set(auth())
+      .send();
+    expect(restored.status).toBe(200);
+    expect(restored.body.archivedAt).toBeFalsy();
+    const stored = await mongoose.model('Customer').findById(customer._id);
+    const ticket = stored.serviceJobs.id(paidJob.body._id);
+    expect(ticket.archivedAt).toBeFalsy();
+    expect(ticket.status).toBe('paid');
+  });
 });

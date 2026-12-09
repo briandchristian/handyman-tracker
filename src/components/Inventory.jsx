@@ -14,6 +14,13 @@ import {
   readBidLineJumps,
   rememberBidLineJump,
 } from '../utils/bidLineJump';
+import {
+  jobLineJumpGroups,
+  jobLineJumpLabel,
+  jobLineJumpPath,
+  readJobLineJumps,
+  rememberJobLineJump,
+} from '../utils/jobLineJump';
 import { lineForInventoryOnJob } from '../../server/lib/inventoryJobLine.js';
 import { lineForInventoryOnBid } from '../../server/lib/inventoryBidLine.js';
 import { inventoryActivity } from '../utils/inventoryActivity';
@@ -56,6 +63,7 @@ export default function Inventory() {
   const [jobItem, setJobItem] = useState(null);
   const [bidItem, setBidItem] = useState(null);
   const [bidJumps, setBidJumps] = useState(() => readBidLineJumps());
+  const [jobJumps, setJobJumps] = useState(() => readJobLineJumps());
   const [saveNotice, setSaveNotice] = useState('');
 
   const categories = INVENTORY_CATEGORIES;
@@ -267,6 +275,21 @@ export default function Inventory() {
   return (
     <div className="p-4 md:p-6 text-black max-w-6xl mx-auto">
       <FormStatus message={saveNotice} tone="success" />
+      {jobLineJumpGroups(jobJumps).length > 0 ? (
+        <section aria-label="Jump to job lines" className="sticky top-16 z-30 mb-4 rounded-lg border border-emerald-300 bg-emerald-50 p-4">
+          <p className="mb-2 text-sm text-slate-700">Add more parts from this list, then jump. Each job keeps every part added to it.</p>
+          <div className="flex flex-col gap-3">
+            {jobLineJumpGroups(jobJumps).map((group) => (
+              <div key={`${group.customerId}:${group.jobId}`} className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                <p className="text-sm font-medium text-slate-900">{group.itemNames.join(', ')}</p>
+                <Link to={jobLineJumpPath(group.customerId, group.jobId, group.lineIds)} className="btn-primary text-sm">
+                  {jobLineJumpLabel(group)}
+                </Link>
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : null}
       {bidLineJumpGroups(bidJumps).length > 0 ? (
         <section aria-label="Jump to bid lines" className="sticky top-16 z-30 mb-4 rounded-lg border border-emerald-300 bg-emerald-50 p-4">
           <p className="mb-2 text-sm text-slate-700">Add more parts from this list, then jump. Each bid keeps every part added to it.</p>
@@ -736,7 +759,11 @@ export default function Inventory() {
           item={jobItem}
           customers={customers}
           onClose={() => setJobItem(null)}
-          onSave={async (message) => {
+          onSave={async (result) => {
+            const message = typeof result === 'string' ? result : result?.message;
+            if (result && typeof result === 'object' && result.jump) {
+              setJobJumps(rememberJobLineJump(result.jump));
+            }
             setJobItem(null);
             if (message) setSaveNotice(message);
             await fetchInventory();
@@ -1397,10 +1424,11 @@ function AddToJobModal({ item, customers = [], onClose, onSave }) {
       return;
     }
     const [customerId, jobId] = jobKey.split(':');
+    const chosen = serviceJobsForInventory(customers).find((job) => job.value === jobKey);
     setSaving(true);
     setError('');
     try {
-      await axios.post(`${API_BASE_URL}/api/inventory/${item._id}/add-to-job`, {
+      const saved = await axios.post(`${API_BASE_URL}/api/inventory/${item._id}/add-to-job`, {
         customerId,
         jobId,
         quantity: Number(quantity),
@@ -1408,7 +1436,18 @@ function AddToJobModal({ item, customers = [], onClose, onSave }) {
       }, {
         headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
       });
-      await onSave('Part added to the job');
+      const savedLines = Array.isArray(saved.data?.job?.chargeLines) ? saved.data.job.chargeLines : [];
+      const addedLine = savedLines[savedLines.length - 1];
+      await onSave({
+        message: 'Part added to the job',
+        jump: {
+          customerId,
+          jobId,
+          lineId: addedLine?._id ? String(addedLine._id) : '',
+          jobName: chosen?.name || saved.data?.job?.name || 'this job',
+          itemName: item.name || addedLine?.description || 'this part',
+        },
+      });
     } catch (err) {
       setError(err.response?.data?.msg || 'Failed to add this part to the job');
       setSaving(false);

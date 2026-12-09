@@ -4,6 +4,7 @@
 
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { clearBidLineJumps } from '../../utils/bidLineJump';
+import { clearJobLineJumps } from '../../utils/jobLineJump';
 import { BrowserRouter } from 'react-router-dom';
 import Inventory from '../Inventory';
 import axios from 'axios';
@@ -57,6 +58,7 @@ describe('Inventory Component - Phase 2C', () => {
 
   beforeEach(() => {
     clearBidLineJumps();
+    clearJobLineJumps();
     localStorage.setItem('token', 'test-token');
     jest.clearAllMocks();
     global.alert = jest.fn();
@@ -1413,6 +1415,79 @@ describe('Inventory Component - Phase 2C', () => {
     const jump = await screen.findByRole('link', { name: 'Jump to these bid lines on Cameras' });
     expect(jump).toHaveAttribute('href', '/customers/cust1?bid=bid1&line=line-a%2Cline-b');
     const jumps = screen.getByRole('region', { name: 'Jump to bid lines' });
+    expect(jumps).toHaveTextContent('2x4 Lumber');
+    expect(jumps).toHaveTextContent('Drywall Screws');
+    expect(within(jumps).getAllByRole('link')).toHaveLength(1);
+  });
+
+  test('keeps one jump for every part added onto the same job', async () => {
+    axios.get.mockImplementation((url) => {
+      if (String(url).includes('/suppliers')) {
+        return Promise.resolve({ data: { suppliers: [], stats: {} } });
+      }
+      if (String(url).includes('/customers')) {
+        return Promise.resolve({
+          data: [{
+            _id: 'cust1',
+            name: 'Job Co',
+            accountNumber: 'A-1001',
+            serviceJobs: [{ _id: 'job1', name: 'Cameras', jobNumber: 'A-1001-J0001' }],
+          }],
+        });
+      }
+      return Promise.resolve({ data: mockInventoryData });
+    });
+    axios.post
+      .mockResolvedValueOnce({
+        data: {
+          job: {
+            _id: 'job1',
+            name: 'Cameras',
+            chargeLines: [{ _id: 'line-a', description: '2x4 Lumber' }],
+          },
+          item: { currentStock: 48 },
+        },
+      })
+      .mockResolvedValueOnce({
+        data: {
+          job: {
+            _id: 'job1',
+            name: 'Cameras',
+            chargeLines: [
+              { _id: 'line-a', description: '2x4 Lumber' },
+              { _id: 'line-b', description: 'Drywall Screws' },
+            ],
+          },
+          item: { currentStock: 3 },
+        },
+      });
+
+    render(<BrowserRouter><Inventory /></BrowserRouter>);
+
+    const addLumber = await screen.findAllByRole('button', { name: 'Add 2x4 Lumber to a job' });
+    fireEvent.click(addLumber[0]);
+    let dialog = await screen.findByRole('dialog', { name: 'Add 2x4 Lumber to a job' });
+    fireEvent.change(within(dialog).getByRole('combobox', { name: 'Job' }), {
+      target: { value: 'cust1:job1' },
+    });
+    fireEvent.change(within(dialog).getByLabelText('Price'), { target: { value: '9' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add to this job' }));
+
+    expect(await screen.findByRole('link', { name: 'Jump to this job line on Cameras' }))
+      .toHaveAttribute('href', '/customers/cust1/jobs/job1?line=line-a');
+
+    const addScrews = screen.getAllByRole('button', { name: 'Add Drywall Screws to a job' });
+    fireEvent.click(addScrews[0]);
+    dialog = await screen.findByRole('dialog', { name: 'Add Drywall Screws to a job' });
+    fireEvent.change(within(dialog).getByRole('combobox', { name: 'Job' }), {
+      target: { value: 'cust1:job1' },
+    });
+    fireEvent.change(within(dialog).getByLabelText('Price'), { target: { value: '4' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add to this job' }));
+
+    const jump = await screen.findByRole('link', { name: 'Jump to these job lines on Cameras' });
+    expect(jump).toHaveAttribute('href', '/customers/cust1/jobs/job1?line=line-a%2Cline-b');
+    const jumps = screen.getByRole('region', { name: 'Jump to job lines' });
     expect(jumps).toHaveTextContent('2x4 Lumber');
     expect(jumps).toHaveTextContent('Drywall Screws');
     expect(within(jumps).getAllByRole('link')).toHaveLength(1);

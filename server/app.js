@@ -491,6 +491,7 @@ const customerSchema = new mongoose.Schema({
     variance: { type: Number, default: null },
     planId: { type: String, default: '' },
     bidId: { type: String, default: '' },
+    archivedAt: Date,
     createdAt: { type: Date, default: Date.now },
   }],
   // Quotes. The public Request a Bid page creates one of these. Revisions and declined bids stay here, off the job list.
@@ -518,6 +519,7 @@ const customerSchema = new mongoose.Schema({
     }],
     notes: { type: String, default: '' },
     planId: { type: String, default: '' },
+    archivedAt: Date,
     createdAt: { type: Date, default: Date.now },
   }],
   // Optional groups of job tickets. Most work has no project.
@@ -5455,7 +5457,7 @@ const PORT = process.env.PORT || 5000;
 
 // Only start the server if not in Vercel (serverless) environment
 if (process.env.VERCEL !== '1') {
-  app.listen(PORT, '0.0.0.0', () => {
+  app.listen(PORT, '::', () => {
     console.log(`\n${'='.repeat(60)}`);
     console.log(`🚀 Server running on port ${PORT} (accessible on LAN)`);
     console.log(`📝 Authentication logging: ENABLED (with IP detection)`);

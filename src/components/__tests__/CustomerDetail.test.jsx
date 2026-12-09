@@ -80,7 +80,7 @@ async function renderPage(path = '/customers/c1') {
     expect(screen.queryByText(/loading customer/i)).not.toBeInTheDocument();
   });
   if (!screen.queryByRole('heading', { name: 'John Doe' })) return view;
-  for (const name of ['Jobs', 'Bids', 'Projects']) {
+  for (const name of ['Jobs', 'Bids', 'Projects', 'Archive']) {
     const button = screen.queryByRole('button', { name });
     if (button?.getAttribute('aria-expanded') === 'false') fireEvent.click(button);
   }
@@ -1004,6 +1004,32 @@ describe('CustomerDetail', () => {
     });
   });
 
+  test('opens every inventory line included in the job jump', async () => {
+    axios.get.mockResolvedValue({
+      data: {
+        ...customer,
+        serviceJobs: [{
+          ...customer.serviceJobs[0],
+          chargeLines: [
+            { _id: 'old', description: 'Keypad', quantity: 1, price: 85 },
+            { _id: 'line-a', description: 'Switch', quantity: 1, price: 9, sku: 'LUM-2X4', paid: 4 },
+            { _id: 'line-b', description: 'Screws', quantity: 2, price: 4, sku: 'SCR-1', paid: 1 },
+          ],
+        }],
+      },
+    });
+    await renderPage('/customers/c1/jobs/j1?line=line-a%2Cline-b');
+
+    const form = await screen.findByRole('form', { name: 'Job ticket' });
+    const jumped = within(form).getAllByTestId('jumped-job-line');
+    expect(jumped).toHaveLength(2);
+    expect(within(jumped[0]).getByLabelText('Line description')).toHaveValue('Switch');
+    expect(within(jumped[1]).getByLabelText('Line description')).toHaveValue('Screws');
+    await waitFor(() => {
+      expect(document.getElementById('charge-qty-1')).toHaveFocus();
+    });
+  });
+
   test('keeps the bid quick pick list closed until it is opened while editing a bid', async () => {
     axios.get.mockImplementation((url) => {
       if (String(url).includes('/api/quick-picks')) {
@@ -1733,5 +1759,113 @@ describe('CustomerDetail', () => {
     await renderPage();
 
     expect(await screen.findByText(/customer not found/i)).toBeInTheDocument();
+  });
+
+  test('archives a bid off the working list and restores it', async () => {
+    const archivedBid = { ...customer.bids[0], archivedAt: '2026-12-01T00:00:00.000Z' };
+    let loaded = customer;
+    axios.get.mockImplementation((url) => {
+      if (String(url).includes('/api/customers/c1')) return Promise.resolve({ data: loaded });
+      return Promise.resolve({ data: [] });
+    });
+    axios.post.mockImplementation((url) => {
+      if (String(url).includes('/bids/b1/archive')) {
+        loaded = { ...customer, bids: [archivedBid] };
+        return Promise.resolve({ data: archivedBid });
+      }
+      if (String(url).includes('/bids/b1/restore')) {
+        loaded = customer;
+        return Promise.resolve({ data: customer.bids[0] });
+      }
+      return Promise.resolve({ data: {} });
+    });
+    await renderPage();
+
+    const bid = screen.getByTestId('bid-row-b1');
+    await userEvent.click(within(bid).getByRole('button', { name: 'Archive bid' }));
+    await waitFor(() => {
+      expect(axios.post).toHaveBeenCalledWith(
+        expect.stringContaining('/api/customers/c1/bids/b1/archive'),
+        expect.any(Object),
+        expect.any(Object)
+      );
+    });
+    await waitFor(() => {
+      expect(screen.queryByTestId('bid-row-b1')).not.toBeInTheDocument();
+    });
+    const archiveToggle = screen.getByRole('button', { name: 'Archive' });
+    if (archiveToggle.getAttribute('aria-expanded') === 'false') fireEvent.click(archiveToggle);
+    const archived = await screen.findByTestId('archived-bid-b1');
+    expect(archived).toHaveTextContent('Q-1001 · Cameras and access');
+
+    await userEvent.click(within(archived).getByRole('button', { name: 'Restore bid' }));
+    await waitFor(() => {
+      expect(axios.post).toHaveBeenCalledWith(
+        expect.stringContaining('/api/customers/c1/bids/b1/restore'),
+        expect.any(Object),
+        expect.any(Object)
+      );
+    });
+    expect(await screen.findByTestId('bid-row-b1')).toBeInTheDocument();
+  });
+
+  test('archives a paid job and restores it, and leaves an unpaid job on the list', async () => {
+    const paidJob = {
+      ...customer.serviceJobs[0],
+      _id: 'j-paid',
+      name: 'Gate service',
+      jobNumber: 'J-2002',
+      status: 'paid',
+      paidAmount: 160,
+      amountDue: 160,
+    };
+    const archivedJob = { ...paidJob, archivedAt: '2026-12-02T00:00:00.000Z' };
+    const withPaid = { ...customer, serviceJobs: [customer.serviceJobs[0], paidJob] };
+    let loaded = withPaid;
+    axios.get.mockImplementation((url) => {
+      if (String(url).includes('/api/customers/c1')) return Promise.resolve({ data: loaded });
+      return Promise.resolve({ data: [] });
+    });
+    axios.post.mockImplementation((url) => {
+      if (String(url).includes('/service-jobs/j-paid/archive')) {
+        loaded = { ...withPaid, serviceJobs: [customer.serviceJobs[0], archivedJob] };
+        return Promise.resolve({ data: archivedJob });
+      }
+      if (String(url).includes('/service-jobs/j-paid/restore')) {
+        loaded = withPaid;
+        return Promise.resolve({ data: paidJob });
+      }
+      return Promise.resolve({ data: {} });
+    });
+    await renderPage();
+
+    expect(within(screen.getByTestId('job-ticket-j1')).queryByRole('button', { name: 'Archive job' })).not.toBeInTheDocument();
+    const paid = screen.getByTestId('job-ticket-j-paid');
+    await userEvent.click(within(paid).getByRole('button', { name: 'Archive job' }));
+    await waitFor(() => {
+      expect(axios.post).toHaveBeenCalledWith(
+        expect.stringContaining('/api/customers/c1/service-jobs/j-paid/archive'),
+        expect.any(Object),
+        expect.any(Object)
+      );
+    });
+    await waitFor(() => {
+      expect(screen.queryByTestId('job-ticket-j-paid')).not.toBeInTheDocument();
+    });
+    expect(screen.getByTestId('job-ticket-j1')).toBeInTheDocument();
+    const archiveToggle = screen.getByRole('button', { name: 'Archive' });
+    if (archiveToggle.getAttribute('aria-expanded') === 'false') fireEvent.click(archiveToggle);
+    const archived = await screen.findByTestId('archived-job-j-paid');
+    expect(archived).toHaveTextContent('J-2002 · Gate service');
+
+    await userEvent.click(within(archived).getByRole('button', { name: 'Restore job' }));
+    await waitFor(() => {
+      expect(axios.post).toHaveBeenCalledWith(
+        expect.stringContaining('/api/customers/c1/service-jobs/j-paid/restore'),
+        expect.any(Object),
+        expect.any(Object)
+      );
+    });
+    expect(await screen.findByTestId('job-ticket-j-paid')).toBeInTheDocument();
   });
 });

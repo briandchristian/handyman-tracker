@@ -48,8 +48,10 @@ const SERVICE_JOB_STATUS = {
 /**
  * A single-entry customer job as a dashboard row.
  * These live on the customer, separate from installation projects.
+ * Archived jobs stay off this list until they are restored.
  */
 export function dashboardJobFromServiceJob(job, customer = {}) {
+  if (job?.archivedAt) return null;
   const name = String(job?.name || '').trim();
   const jobNumber = String(job?.jobNumber || '').trim();
   if (!name && !jobNumber) return null;

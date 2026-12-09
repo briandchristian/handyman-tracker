@@ -1,5 +1,6 @@
 /**
  * The inventory page adds a part to a service job, not to an older project.
+ * Archived jobs stay out of this list.
  */
 
 import { filterJobs, serviceJobsForInventory } from '../inventoryJobs';
@@ -13,6 +14,7 @@ const customers = [
     serviceJobs: [
       { _id: 'job1', name: 'Cameras', jobNumber: 'A-1001-J0001' },
       { _id: 'job2', name: 'Gate' },
+      { _id: 'job3', name: 'Old gate', jobNumber: 'A-1001-J0003', archivedAt: '2026-11-01' },
     ],
   },
 ];

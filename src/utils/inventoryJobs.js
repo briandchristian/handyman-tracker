@@ -5,6 +5,7 @@
 
 import { materialMatchesInventoryItem } from '../../server/lib/inventoryStock.js';
 import { formatCustomerLabel, formatJobLabel } from '../../server/lib/jobIdentity.js';
+import { isArchived } from '../../server/lib/customerWork.js';
 
 export function jobsFromCustomers(customers = [], item) {
   const jobs = [];
@@ -60,7 +61,7 @@ export function filterJobs(jobs = [], query) {
   );
 }
 
-/** Service jobs a part can be added to. Older project records stay out of this list. */
+/** Service jobs a part can be added to. Older project records stay out of this list. Archived jobs stay out. */
 export function serviceJobsForInventory(customers = []) {
   const jobs = [];
   for (const customer of customers || []) {
@@ -69,6 +70,7 @@ export function serviceJobsForInventory(customers = []) {
       accountNumber: customer.accountNumber,
     });
     for (const job of customer.serviceJobs || []) {
+      if (isArchived(job)) continue;
       const jobName = formatJobLabel({ name: job.name, jobNumber: job.jobNumber });
       jobs.push({
         customerId: String(customer._id),
@@ -76,6 +78,7 @@ export function serviceJobsForInventory(customers = []) {
         value: `${customer._id}:${job._id}`,
         customerName,
         jobName,
+        name: String(job.name || '').trim(),
         jobNumber: job.jobNumber || '',
         accountNumber: customer.accountNumber || '',
         status: job.status || '',
@@ -90,6 +93,7 @@ export function serviceJobsForInventory(customers = []) {
 /**
  * Bids a part can be quoted on. The shelf is not drawn.
  * Older projects and service jobs stay out of this list.
+ * Archived bids stay out so the jump list stays current work.
  */
 export function bidsForInventory(customers = []) {
   const bids = [];
@@ -99,6 +103,7 @@ export function bidsForInventory(customers = []) {
       accountNumber: customer.accountNumber,
     });
     for (const bid of customer.bids || []) {
+      if (isArchived(bid)) continue;
       const named = formatJobLabel({ name: bid.name, jobNumber: bid.quoteNumber });
       const bidLabel = named === 'Untitled job' ? 'Untitled bid' : named;
       const rawMarkup = bid.markupPercent;

@@ -183,6 +183,10 @@ describe('dashboardProjects', () => {
       { _id: 'c1' }
     ).status).toBe('Completed');
     expect(dashboardJobFromServiceJob({}, { _id: 'c1' })).toBeNull();
+    expect(dashboardJobFromServiceJob(
+      { name: 'Filed away', jobNumber: 'A-1-J0005', status: 'paid', archivedAt: '2026-12-01' },
+      { _id: 'c1' }
+    )).toBeNull();
   });
 
   test('tapping the active card clears the filter to all', () => {

@@ -24,6 +24,10 @@ import {
   jobDraftFromBid,
   normalizeServiceJobNotes,
   validateServiceJob,
+  isArchived,
+  canArchiveJob,
+  activeRecords,
+  archivedRecords,
 } from '../lib/customerWork.js';
 
 describe('customer job tickets', () => {
@@ -486,5 +490,31 @@ describe('job readout', () => {
       amountDue: 160,
       chargeLines: [{ sku: 'CAM-1', quantity: 1, price: 160, paid: 90 }],
     })).toBe('');
+  });
+});
+
+describe('archive', () => {
+  test('a paid job can be archived and a restored record is active again', () => {
+    const paid = { _id: 'j1', name: 'Gate', status: 'paid', archivedAt: null };
+    const scheduled = { _id: 'j2', name: 'Cameras', status: 'scheduled' };
+    const archived = { _id: 'j3', name: 'Old gate', status: 'paid', archivedAt: '2026-12-01T00:00:00.000Z' };
+
+    expect(canArchiveJob(paid)).toBe(true);
+    expect(canArchiveJob(scheduled)).toBe(false);
+    expect(canArchiveJob({ status: 'completed' })).toBe(false);
+    expect(canArchiveJob({ status: 'invoiced' })).toBe(false);
+    expect(canArchiveJob(archived)).toBe(false);
+    expect(isArchived(archived)).toBe(true);
+    expect(isArchived(paid)).toBe(false);
+    expect(activeRecords([paid, archived]).map((job) => job._id)).toEqual(['j1']);
+    expect(archivedRecords([paid, archived]).map((job) => job._id)).toEqual(['j3']);
+  });
+
+  test('an archived bid leaves the working list until it is restored', () => {
+    const openBid = { _id: 'b1', name: 'Cameras' };
+    const doneBid = { _id: 'b2', name: 'Old quote', archivedAt: '2026-11-02' };
+    expect(isArchived(doneBid)).toBe(true);
+    expect(activeRecords([openBid, doneBid])).toEqual([openBid]);
+    expect(archivedRecords([openBid, doneBid])).toEqual([doneBid]);
   });
 });

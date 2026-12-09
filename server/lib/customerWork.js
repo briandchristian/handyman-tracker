@@ -17,6 +17,8 @@
  * plus estimated hours times the company hourly rate stored on the bid.
  * Estimated hours and that rate are editable on the bid.
  * Job notes are a list. A single saved sentence stays as the first note.
+ * Archive a finished bid so it leaves the inventory jump list. Archive a
+ * paid job the same way. Restore puts either one back on the working lists.
  */
 
 import { priceFromCostAndMarkup } from './linePrice.js';
@@ -33,6 +35,24 @@ export const SERVICE_JOB_STATUSES = [
 
 export const SERVICE_JOB_STATUS_VALUES = SERVICE_JOB_STATUSES.map((status) => status.value);
 export const DEFAULT_SERVICE_JOB_STATUS = 'scheduled';
+
+/** A record with an archive date is off the working lists until it is restored. */
+export function isArchived(record = {}) {
+  return Boolean(record?.archivedAt);
+}
+
+/** A job can be archived after the ticket is paid. */
+export function canArchiveJob(job = {}) {
+  return String(job?.status || '').trim().toLowerCase() === 'paid' && !isArchived(job);
+}
+
+export function activeRecords(records = []) {
+  return (Array.isArray(records) ? records : []).filter((record) => !isArchived(record));
+}
+
+export function archivedRecords(records = []) {
+  return (Array.isArray(records) ? records : []).filter(isArchived);
+}
 
 /** A recorded payment counts as paid even when the ticket status was left on an earlier step. */
 /** A job note is one written entry. Older jobs stored that entry as a single string. */

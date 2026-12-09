@@ -53,7 +53,7 @@ if (useDevHttps && !isNpmBuild && devTlsDomains.length === 0) {
 export default defineConfig({
   plugins: [react(), ...(useDevHttps && !httpsCredentials ? [sslPlugin] : [])],
   server: {
-    host: '0.0.0.0', // Listen on all network interfaces (LAN accessible)
+    host: true, // IPv4 and IPv6, so Windows localhost (::1) is not refused
     allowedHosts: true,
     port: 5173,
     ...(httpsCredentials ? { https: httpsCredentials } : {}),
@@ -67,7 +67,7 @@ export default defineConfig({
   },
   // `vite preview` has no dev proxy unless configured — mirror so LAN / relative /api works after build
   preview: {
-    host: '0.0.0.0',
+    host: true,
     allowedHosts: true,
     port: 4173,
     ...(httpsCredentials ? { https: httpsCredentials } : {}),

@@ -51,8 +51,10 @@ function logged(server, label, handler) {
 logged(httpsServer, 'https', vite.middlewares);
 logged(httpServer, 'http', vite.middlewares);
 
-httpsServer.listen(httpsPort, '0.0.0.0', () => {
+// Bind :: so Windows localhost (::1) works. Dual-stack still accepts IPv4 LAN.
+httpsServer.listen(httpsPort, '::', () => {
   console.log(`  Local:   https://localhost:${httpsPort}/`);
+  console.log(`  Local:   http://127.0.0.1:${httpPort}/`);
   for (const ip of ipv4Addresses(os.networkInterfaces())) {
     if (ip !== '127.0.0.1') {
       console.log(`  Network: https://${ip}:${httpsPort}/`);
@@ -60,7 +62,7 @@ httpsServer.listen(httpsPort, '0.0.0.0', () => {
     }
   }
 });
-httpServer.listen(httpPort, '0.0.0.0');
+httpServer.listen(httpPort, '::');
 
 async function shutdown() {
   await vite.close();

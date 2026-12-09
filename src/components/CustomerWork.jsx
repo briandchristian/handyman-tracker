@@ -29,6 +29,7 @@
  * Markup % on the bid is the price the customer pays: cost plus that percent.
  * A part added from inventory stays on the shelf. Its cost and part number go on the bid.
  * A jump from inventory opens that bid on every line added in this visit.
+ * A jump from inventory onto a job opens that ticket on every line added in this visit.
  * Each bid line can be removed. Removing the last one leaves a blank line.
  * Quoted amount starts as the sum of each line plus estimated hours times the
  * company hourly rate. A typed amount replaces that sum. Estimated hours and
@@ -46,6 +47,8 @@
  * Opening another job asks first when this one still has unsaved lines.
  * On a phone each money figure uses the full width so Amount due is not cut off.
  * A line marked off stays out of the tax. Hours and travel stay in.
+ * Archive a bid to take it off the inventory jump list. Archive a paid job
+ * to take it off the working job list. Restore puts either one back.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { JOB_LABOR_WORK_TYPES, LABOR_WORK_TYPES } from '../constants/laborWorkTypes';
@@ -71,7 +74,10 @@ import {
   DEFAULT_BID_STATUS,
   DEFAULT_SERVICE_JOB_STATUS,
   SERVICE_JOB_STATUSES,
+  activeRecords,
+  archivedRecords,
   bidLaborAmount,
+  canArchiveJob,
   computeServiceJobTotals,
   customerJobMoney,
   customerReceipt,
@@ -160,6 +166,7 @@ const toDateInput = (value) => {
 const emptyLine = () => ({
   description: '',
   sku: '',
+  lineId: '',
   quantity: '',
   price: '',
   paid: '',
@@ -201,6 +208,7 @@ function formLine(line, price) {
   return {
     description: line.description || '',
     sku: line.sku || '',
+    lineId: line._id ? String(line._id) : (line.lineId ? String(line.lineId) : ''),
     quantity: line.quantity ?? '',
     price: price ?? '',
     paid: line.paid ?? '',
@@ -467,6 +475,10 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
   const auth = { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } };
   const jobs = customer.serviceJobs || [];
   const bids = customer.bids || [];
+  const openJobs = useMemo(() => activeRecords(jobs), [jobs]);
+  const openBids = useMemo(() => activeRecords(bids), [bids]);
+  const storedJobs = useMemo(() => archivedRecords(jobs), [jobs]);
+  const storedBids = useMemo(() => archivedRecords(bids), [bids]);
 
   const [statusFilter, setStatusFilter] = useState('');
   const [jobFormOpen, setJobFormOpen] = useState(() => Boolean(jobPage));
@@ -526,6 +538,32 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
     jumpedFocus.current = key;
     return undefined;
   }, [jumpBidId, jumpLineIds, jumpedLineIds, bidEditor, bidForm.lines]);
+
+  useEffect(() => {
+    if (!jobPage || !jumpLineIds.length) return undefined;
+    const indexes = jobForm.chargeLines
+      .map((line, index) => (jumpedLineIds.has(String(line.lineId || '')) ? index : -1))
+      .filter((index) => index >= 0);
+    if (!indexes.length) return undefined;
+    const needsOpen = indexes.some((index) => !openLines.has(index));
+    if (needsOpen) {
+      setOpenLines((prev) => {
+        const next = new Set(prev);
+        indexes.forEach((index) => next.add(index));
+        return next;
+      });
+      return undefined;
+    }
+    const key = `job:${jobPage.jobId}:${jumpLineIds.join(',')}`;
+    if (jumpedFocus.current === key) return undefined;
+    const index = indexes[0];
+    const lineId = jobForm.chargeLines[index].lineId;
+    const row = lineId ? document.getElementById(`job-line-${lineId}`) : null;
+    if (typeof row?.scrollIntoView === 'function') row.scrollIntoView({ block: 'center' });
+    document.getElementById(`charge-qty-${index}`)?.focus();
+    jumpedFocus.current = key;
+    return undefined;
+  }, [jobPage, jumpLineIds, jumpedLineIds, jobForm.chargeLines, openLines]);
 
   useEffect(() => {
     if (!editingJobId || !customer?._id) return undefined;
@@ -616,8 +654,8 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
   };
 
   const visibleJobs = useMemo(
-    () => jobs.filter((job) => serviceJobMatchesStatus(job, statusFilter)),
-    [jobs, statusFilter]
+    () => openJobs.filter((job) => serviceJobMatchesStatus(job, statusFilter)),
+    [openJobs, statusFilter]
   );
   const planSummaries = useMemo(
     () => (customer.plans || []).map((plan) => ({
@@ -1084,6 +1122,31 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
     }
   };
 
+  const archiveJob = async (job) => {
+    try {
+      await axios.post(`${API_BASE_URL}/api/customers/${customer._id}/service-jobs/${job._id}/archive`, {}, auth);
+      if (jobPage) {
+        clearJobDraft(customer._id, jobPage.jobId);
+        await onSaved();
+        navigate(`/customers/${customer._id}`);
+        return;
+      }
+      if (editingJobId === job._id) resetJob();
+      await onSaved();
+    } catch (err) {
+      setJobError(err.response?.data?.msg || 'Failed to archive job');
+    }
+  };
+
+  const restoreJob = async (job) => {
+    try {
+      await axios.post(`${API_BASE_URL}/api/customers/${customer._id}/service-jobs/${job._id}/restore`, {}, auth);
+      await onSaved();
+    } catch (err) {
+      setJobError(err.response?.data?.msg || 'Failed to restore job');
+    }
+  };
+
   const openNewBid = () => {
     setBidEditor('new');
     setBidForm(emptyBid());
@@ -1164,6 +1227,25 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
       await onSaved();
     } catch (err) {
       setBidError(err.response?.data?.msg || 'Failed to delete bid');
+    }
+  };
+
+  const archiveBid = async (bid) => {
+    try {
+      await axios.post(`${API_BASE_URL}/api/customers/${customer._id}/bids/${bid._id}/archive`, {}, auth);
+      if (bidEditor === bid._id) setBidEditor(null);
+      await onSaved();
+    } catch (err) {
+      setBidError(err.response?.data?.msg || 'Failed to archive bid');
+    }
+  };
+
+  const restoreBid = async (bid) => {
+    try {
+      await axios.post(`${API_BASE_URL}/api/customers/${customer._id}/bids/${bid._id}/restore`, {}, auth);
+      await onSaved();
+    } catch (err) {
+      setBidError(err.response?.data?.msg || 'Failed to restore bid');
     }
   };
 
@@ -1253,7 +1335,7 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
         </div>
         {visibleJobs.length === 0 ? (
           <p className="text-slate-600 mb-4">
-            {jobs.length === 0 ? 'No job tickets yet.' : 'No jobs match this status.'}
+            {openJobs.length === 0 ? 'No job tickets yet.' : 'No jobs match this status.'}
           </p>
         ) : (
           <div className="space-y-3 mb-6">
@@ -1278,6 +1360,9 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
                           <button type="button" className="btn-row btn-row-secondary" onClick={() => openPurchaseOrder(job)}>Create PO</button>
                         ) : null}
                         <button type="button" className="btn-row btn-row-secondary" onClick={() => openJobPage(job._id)}>Edit</button>
+                        {canArchiveJob(job) ? (
+                          <button type="button" className="btn-row btn-row-secondary" onClick={() => archiveJob(job)}>Archive job</button>
+                        ) : null}
                         <button type="button" className="btn-row btn-row-danger" onClick={() => deleteJob(job)}>Delete</button>
                       </div>
                     </div>
@@ -1666,17 +1751,25 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
             </SectionToggle>
             {jobForm.chargeLines.map((line, index) => {
               const editingLine = openLines.has(index);
+              const jumped = Boolean(jobPage) && Boolean(line.lineId) && jumpedLineIds.has(String(line.lineId));
               const summary = lineSummary(line);
               const lineTone = lineCardTone(line);
-              const lineClass = lineTone === 'missing'
-                ? 'border-red-300 bg-red-100'
-                : lineTone === 'incomplete'
-                  ? 'border-yellow-300 bg-yellow-100'
-                  : lineTone === 'done'
-                    ? 'border-emerald-600 bg-emerald-200'
-                    : 'border-emerald-200 bg-white';
+              const lineClass = jumped
+                ? 'border-emerald-500 bg-emerald-50 ring-2 ring-emerald-500'
+                : lineTone === 'missing'
+                  ? 'border-red-300 bg-red-100'
+                  : lineTone === 'incomplete'
+                    ? 'border-yellow-300 bg-yellow-100'
+                    : lineTone === 'done'
+                      ? 'border-emerald-600 bg-emerald-200'
+                      : 'border-emerald-200 bg-white';
               return (
-              <div key={`charge-${index}`} data-testid={`job-line-${index}`} className={`space-y-3 rounded-2xl border p-4 shadow-md ${lineClass}`}>
+              <div
+                key={`charge-${line.lineId || index}`}
+                id={line.lineId ? `job-line-${line.lineId}` : undefined}
+                data-testid={jumped ? 'jumped-job-line' : `job-line-${index}`}
+                className={`space-y-3 rounded-2xl border p-4 shadow-md ${lineClass}`}
+              >
                 {editingLine ? null : (
                   <>
                     <div>
@@ -1793,6 +1886,9 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
             <FormStatus message={jobNotice} tone="success" />
             <div className="flex flex-wrap items-center gap-2">
               <button type="submit" className="btn-primary">{editingJobId ? 'Save job' : 'Add job'}</button>
+              {editingJobId && canArchiveJob(jobs.find((job) => String(job._id) === String(editingJobId)) || {}) ? (
+                <button type="button" className="btn-secondary" onClick={() => archiveJob(jobs.find((job) => String(job._id) === String(editingJobId)))}>Archive job</button>
+              ) : null}
               {editingJobId ? (
                 <button type="button" className="btn-secondary" onClick={discardJob}>Cancel</button>
               ) : null}
@@ -1804,13 +1900,14 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
       ) : null}
 
       {jobPage ? null : (
+      <>
       <SectionToggle title="Bids" open={bidsOpen} onOpenChange={setBidsOpen}>
         <FormStatus message={bidNotice} tone="success" />
-        {bids.length === 0 ? (
+        {openBids.length === 0 ? (
           <p className="text-slate-600">No bids yet. A bid can be declined without becoming a job.</p>
         ) : (
           <div className="space-y-3 mb-4">
-            {bids.map((bid) => {
+            {openBids.map((bid) => {
               const importedJob = jobs.find((job) => job.bidId && String(job.bidId) === String(bid._id));
               return (
               <article key={bid._id} data-testid={`bid-row-${bid._id}`} className="rounded-2xl border border-emerald-200 bg-white p-4 shadow-md">
@@ -1849,6 +1946,7 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
                       <button type="button" className="btn-row btn-row-primary" onClick={() => generateCustomerBid(bid)}>Generate bid</button>
                       <button type="button" className="btn-row btn-row-secondary" onClick={() => importBidIntoJob(bid)}>Import into job</button>
                       <button type="button" className="btn-row btn-row-secondary" onClick={() => editBid(bid)}>Edit</button>
+                      <button type="button" className="btn-row btn-row-secondary" onClick={() => archiveBid(bid)}>Archive bid</button>
                       <button type="button" className="btn-row btn-row-danger" onClick={() => deleteBid(bid)}>Delete</button>
                     </div>
                     <label className="inline-flex items-center gap-2 text-sm text-slate-700 sm:justify-end mt-2">
@@ -2073,6 +2171,44 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
           <button type="button" className="btn-secondary" onClick={openNewBid}>Add bid</button>
         </div>
       </SectionToggle>
+
+      {storedJobs.length > 0 || storedBids.length > 0 ? (
+        <SectionToggle title="Archive">
+          {storedJobs.length > 0 ? (
+            <div className="space-y-3 mb-6">
+              <h3 className="text-sm font-semibold text-slate-700">Archived jobs</h3>
+              {storedJobs.map((job) => (
+                <article key={job._id} data-testid={`archived-job-${job._id}`} className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+                  <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+                    <div>
+                      <h3 className="font-semibold">{formatJobLabel(job)}</h3>
+                      <p className="text-sm text-slate-600 capitalize">{job.workType} · {job.status}</p>
+                    </div>
+                    <button type="button" className="btn-row btn-row-secondary" onClick={() => restoreJob(job)}>Restore job</button>
+                  </div>
+                </article>
+              ))}
+            </div>
+          ) : null}
+          {storedBids.length > 0 ? (
+            <div className="space-y-3">
+              <h3 className="text-sm font-semibold text-slate-700">Archived bids</h3>
+              {storedBids.map((bid) => (
+                <article key={bid._id} data-testid={`archived-bid-${bid._id}`} className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+                  <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+                    <div>
+                      <h3 className="font-semibold">{bid.quoteNumber ? `${bid.quoteNumber} · ${bid.name}` : bid.name}</h3>
+                      <p className="text-sm text-slate-600 capitalize">{bid.status}</p>
+                    </div>
+                    <button type="button" className="btn-row btn-row-secondary" onClick={() => restoreBid(bid)}>Restore bid</button>
+                  </div>
+                </article>
+              ))}
+            </div>
+          ) : null}
+        </SectionToggle>
+      ) : null}
+      </>
       )}
     </div>
   );

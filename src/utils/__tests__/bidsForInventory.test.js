@@ -1,6 +1,6 @@
 /**
  * The inventory page adds a part to a bid the same way it adds one to a job.
- * Older project records stay out of this list.
+ * Older project records stay out of this list. Archived bids stay out of the jump list.
  */
 
 import { bidsForInventory, filterJobs } from '../inventoryJobs';
@@ -15,6 +15,7 @@ const customers = [
     bids: [
       { _id: 'bid1', name: 'Cameras', quoteNumber: 'A-1001-B0001', markupPercent: 30, status: 'draft' },
       { _id: 'bid2', name: 'Gate', quoteNumber: 'A-1001-B0002', status: 'sent' },
+      { _id: 'bid3', name: 'Old cameras', quoteNumber: 'A-1001-B0003', archivedAt: '2026-11-01' },
     ],
   },
 ];

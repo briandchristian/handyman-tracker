@@ -5,6 +5,7 @@
 
 import mongoose from 'mongoose';
 import {
+  canArchiveJob,
   changeServiceJobNotes,
   nextCustomerRecordNumber,
   serviceJobLines,
@@ -149,6 +150,49 @@ export function registerCustomerWorkRoutes(app, {
     }
   });
 
+  app.post('/api/customers/:customerId/service-jobs/:jobId/archive', ...guard, async (req, res) => {
+    try {
+      const customer = await loadCustomer(Customer, req.params.customerId, res);
+      if (!customer) return;
+      const job = customer.serviceJobs.id(req.params.jobId);
+      if (!job) return res.status(404).json({ msg: 'Job not found' });
+      if (!canArchiveJob(job)) {
+        return res.status(400).json({ msg: 'Archive a job after it is paid' });
+      }
+      job.archivedAt = new Date();
+      await customer.save();
+      if (onServiceJobEvent) {
+        await onServiceJobEvent(req, customer, job, {
+          action: 'archived job',
+          detail: job.name || 'a job',
+        });
+      }
+      res.json(job);
+    } catch (err) {
+      routeError(res, err, 'Error archiving service job:');
+    }
+  });
+
+  app.post('/api/customers/:customerId/service-jobs/:jobId/restore', ...guard, async (req, res) => {
+    try {
+      const customer = await loadCustomer(Customer, req.params.customerId, res);
+      if (!customer) return;
+      const job = customer.serviceJobs.id(req.params.jobId);
+      if (!job) return res.status(404).json({ msg: 'Job not found' });
+      job.archivedAt = null;
+      await customer.save();
+      if (onServiceJobEvent) {
+        await onServiceJobEvent(req, customer, job, {
+          action: 'restored job',
+          detail: job.name || 'a job',
+        });
+      }
+      res.json(job);
+    } catch (err) {
+      routeError(res, err, 'Error restoring service job:');
+    }
+  });
+
   app.delete('/api/customers/:customerId/service-jobs/:jobId', ...guard, async (req, res) => {
     try {
       const customer = await loadCustomer(Customer, req.params.customerId, res);
@@ -281,6 +325,36 @@ export function registerCustomerWorkRoutes(app, {
       res.json(bid);
     } catch (err) {
       console.error('Error updating bid:', err);
+      res.status(500).json({ msg: 'Server error', error: err.message });
+    }
+  });
+
+  app.post('/api/customers/:customerId/bids/:bidId/archive', ...guard, async (req, res) => {
+    try {
+      const customer = await loadCustomer(Customer, req.params.customerId, res);
+      if (!customer) return;
+      const bid = customer.bids.id(req.params.bidId);
+      if (!bid) return res.status(404).json({ msg: 'Bid not found' });
+      bid.archivedAt = new Date();
+      await customer.save();
+      res.json(bid);
+    } catch (err) {
+      console.error('Error archiving bid:', err);
+      res.status(500).json({ msg: 'Server error', error: err.message });
+    }
+  });
+
+  app.post('/api/customers/:customerId/bids/:bidId/restore', ...guard, async (req, res) => {
+    try {
+      const customer = await loadCustomer(Customer, req.params.customerId, res);
+      if (!customer) return;
+      const bid = customer.bids.id(req.params.bidId);
+      if (!bid) return res.status(404).json({ msg: 'Bid not found' });
+      bid.archivedAt = null;
+      await customer.save();
+      res.json(bid);
+    } catch (err) {
+      console.error('Error restoring bid:', err);
       res.status(500).json({ msg: 'Server error', error: err.message });
     }
   });
