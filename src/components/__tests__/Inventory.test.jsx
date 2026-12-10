@@ -347,6 +347,14 @@ describe('Inventory Component - Phase 2C', () => {
     }
   });
 
+  test('offers Networking and Structured Wiring in the category filter', async () => {
+    render(<BrowserRouter><Inventory /></BrowserRouter>);
+
+    const categoryFilter = await screen.findByLabelText(/Category/i);
+    expect(within(categoryFilter).getByRole('option', { name: 'Networking' })).toBeInTheDocument();
+    expect(within(categoryFilter).getByRole('option', { name: 'Structured Wiring' })).toBeInTheDocument();
+  });
+
   test('should filter inventory by category', async () => {
     render(<BrowserRouter><Inventory /></BrowserRouter>);
     
