@@ -2,6 +2,8 @@
  * Staff accounting overview: AR, AP, tax, Direct vs Indirect costs, and job contribution.
  * Source documents stay on jobs, expenses, labor, and imported checking lines — this page summarizes them.
  * A checking line stays off the P&L until it is categorized or matched to the bank.
+ * The checking account shows the latest statement's date range. Importing another file
+ * archives that range into History and shows the new file's dates.
  */
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -13,6 +15,7 @@ import { LABOR_WORK_TYPES, INDIRECT_LABOR_WORK_TYPES } from '../constants/laborW
 import { PROJECT_WORK_TYPES, jobMatchesWorkTypeFilter, projectWorkTypeLabel } from '../constants/projectWorkTypes';
 import { brinksDepositVariance } from '../../server/lib/brinksReceipts.js';
 import { asCalendarDay, currentMonthRange, rangeFromSearch } from '../../server/lib/dateRange.js';
+import { formatStatementDay, formatStatementRange } from '../../server/lib/checkingImport.js';
 import { buildPeriodLedgerRows, filterPeriodLedgerRows } from '../utils/periodLedger';
 import { formatCustomerLabel, formatJobLabel } from '../constants/jobIdentity';
 import {
@@ -61,6 +64,21 @@ function asList(data) {
   return Array.isArray(data) ? data : [];
 }
 
+function statementBook(data) {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    return { current: null, history: [] };
+  }
+  const current = data.current?.from && data.current?.to ? data.current : null;
+  const history = Array.isArray(data.history) ? data.history : [];
+  return { current, history };
+}
+
+function statementHistoryLabel(item) {
+  const range = formatStatementRange(item);
+  const imported = formatStatementDay(asCalendarDay(item?.enteredAt));
+  return imported ? `${range}, imported ${imported}` : range;
+}
+
 export default function Accounting() {
   const [searchParams, setSearchParams] = useSearchParams();
   const defaultRange = currentMonthRange();
@@ -94,6 +112,7 @@ export default function Accounting() {
   const [laborEntries, setLaborEntries] = useState([]);
   const [workOrders, setWorkOrders] = useState([]);
   const [checkingLines, setCheckingLines] = useState([]);
+  const [statements, setStatements] = useState({ current: null, history: [] });
   const [checkingDrafts, setCheckingDrafts] = useState({});
   const [importNote, setImportNote] = useState('');
   const [importError, setImportError] = useState('');
@@ -144,12 +163,13 @@ export default function Accounting() {
   };
 
   const loadChecking = async () => {
-    try {
-      const res = await axios.get(`${API_BASE_URL}/api/accounting/checking-lines`, authHeaders());
-      setCheckingLines(asList(res.data));
-    } catch {
-      setCheckingLines([]);
-    }
+    const headers = authHeaders();
+    const [linesRes, statementRes] = await Promise.all([
+      axios.get(`${API_BASE_URL}/api/accounting/checking-lines`, headers).catch(() => ({ data: [] })),
+      axios.get(`${API_BASE_URL}/api/accounting/checking-statements`, headers).catch(() => null),
+    ]);
+    setCheckingLines(asList(linesRes.data));
+    if (statementRes) setStatements(statementBook(statementRes.data));
   };
 
   const loadSalesTax = async (range = { from, to }) => {
@@ -400,6 +420,7 @@ export default function Accounting() {
         authHeaders()
       );
       const data = res.data || {};
+      if (data.statement) setStatements(statementBook(data.statement));
       setImportNote(
         `Imported ${data.imported || 0}. Already stored ${data.duplicates || 0}. Possible matches ${data.suggested || 0}.`
       );
@@ -648,13 +669,36 @@ export default function Accounting() {
       <SectionToggle title="Checking account" className="mb-6">
         <p className="text-sm text-slate-600 mb-4">
           Import the checking-account CSV, starting with the full history from when the account opened.
-          Later exports skip lines already stored. A line that matches an expense or supplier payment
+          Later exports skip lines already stored. The dates below are the earliest and latest
+          transaction on the latest statement. Entering another statement moves those dates into
+          History and shows the new statement&apos;s dates. A line that matches an expense or supplier payment
           already entered can be matched to the bank so it is not counted twice. Cost centers file expenses.
           Other income, a customer payment already on a job, a Brinks deposit, a transfer, and an owner draw are separate,
           because a cost center cannot describe those. File a Brinks deposit as Brinks. The income is the payment recorded on the ticket. A purchase filed as Inventory stays on the shelf.
           When you file the deposit as Sales and check that purchase, the income is recorded and the
           purchase cost becomes cost of goods sold. A line stays off the P&amp;L until you categorize it or match it to the bank.
         </p>
+        <div className="mb-4 rounded-lg border border-slate-200 p-3">
+          <p aria-label="Statement dates" className="text-sm text-slate-800">
+            <span className="font-semibold">Statement dates</span>
+            {' '}
+            {statements.current
+              ? formatStatementRange(statements.current)
+              : 'No bank statement imported yet.'}
+          </p>
+          <h3 className="text-sm font-semibold text-slate-800 mt-3">History</h3>
+          {statements.history.length === 0 ? (
+            <p className="text-sm text-slate-600 mt-1">No previous statements.</p>
+          ) : (
+            <ul aria-label="History" className="text-sm text-slate-700 mt-1 space-y-1 list-disc pl-5">
+              {statements.history.map((item, index) => (
+                <li key={`${item.enteredAt || ''}|${item.from}|${item.to}|${index}`}>
+                  {statementHistoryLabel(item)}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
         <AlignedFormField label="Checking CSV" htmlFor="checking-csv" className="max-w-md">
           <input
             id="checking-csv"

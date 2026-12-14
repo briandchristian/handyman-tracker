@@ -305,6 +305,142 @@ describe('Accounting', () => {
     );
   });
 
+  test('shows the current statement dates and archives previous ranges in History', async () => {
+    axios.get.mockImplementation((url) => {
+      const path = String(url);
+      if (path.includes('/api/accounting/checking-statements')) {
+        return Promise.resolve({
+          data: {
+            current: { from: '2024-02-01', to: '2024-02-29', enteredAt: '2024-03-02T12:00:00.000Z' },
+            history: [
+              { from: '2024-01-15', to: '2024-01-31', enteredAt: '2024-02-01T12:00:00.000Z' },
+              { from: '2024-01-01', to: '2024-01-14' },
+            ],
+          },
+        });
+      }
+      if (path.includes('/api/accounting/summary')) {
+        return Promise.resolve({
+          data: {
+            ar: { billed: 0, paid: 0, balance: 0 },
+            ap: { receivedUnpaid: 0, paid: 0, balance: 0 },
+            taxCollected: 0,
+            jobs: [],
+            direct: { materials: 0, labor: 0, expenses: 0, total: 0 },
+            indirect: { total: 0, byCostCenter: [] },
+            period: { revenue: 0, contribution: 0, otherIncome: 0 },
+          },
+        });
+      }
+      return Promise.resolve({ data: [] });
+    });
+
+    await renderAccounting();
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('Statement dates')).toHaveTextContent('Feb 1, 2024 – Feb 29, 2024');
+    });
+    const history = screen.getByRole('list', { name: 'History' });
+    expect(within(history).getByText('Jan 15, 2024 – Jan 31, 2024, imported Feb 1, 2024')).toBeInTheDocument();
+    expect(within(history).getByText('Jan 1, 2024 – Jan 14, 2024')).toBeInTheDocument();
+    expect(within(history).queryByText(/imported/)).toBeInTheDocument();
+  });
+
+  test('says when no bank statement has been imported', async () => {
+    axios.get.mockImplementation((url) => {
+      const path = String(url);
+      if (path.includes('/api/accounting/summary')) {
+        return Promise.resolve({
+          data: {
+            ar: { billed: 0, paid: 0, balance: 0 },
+            ap: { receivedUnpaid: 0, paid: 0, balance: 0 },
+            taxCollected: 0,
+            jobs: [],
+            direct: { materials: 0, labor: 0, expenses: 0, total: 0 },
+            indirect: { total: 0, byCostCenter: [] },
+            period: { revenue: 0, contribution: 0, otherIncome: 0 },
+          },
+        });
+      }
+      return Promise.resolve({ data: [] });
+    });
+
+    await renderAccounting();
+    await waitFor(() => {
+      expect(screen.getByLabelText('Statement dates')).toHaveTextContent('No bank statement imported yet.');
+    });
+    expect(screen.getByText('No previous statements.')).toBeInTheDocument();
+  });
+
+  test('archives the previous date range and refreshes it when a new statement is imported', async () => {
+    let book = {
+      current: { from: '2024-01-01', to: '2024-01-31', enteredAt: '2024-02-01T12:00:00.000Z' },
+      history: [],
+    };
+    axios.get.mockImplementation((url) => {
+      const path = String(url);
+      if (path.includes('/api/accounting/checking-statements')) {
+        return Promise.resolve({ data: book });
+      }
+      if (path.includes('/api/accounting/summary')) {
+        return Promise.resolve({
+          data: {
+            ar: { billed: 0, paid: 0, balance: 0 },
+            ap: { receivedUnpaid: 0, paid: 0, balance: 0 },
+            taxCollected: 0,
+            jobs: [],
+            direct: { materials: 0, labor: 0, expenses: 0, total: 0 },
+            indirect: { total: 0, byCostCenter: [] },
+            period: { revenue: 0, contribution: 0, otherIncome: 0 },
+          },
+        });
+      }
+      return Promise.resolve({ data: [] });
+    });
+    axios.post.mockImplementation(() => {
+      book = {
+        current: { from: '2024-01-15', to: '2024-02-15', enteredAt: '2024-02-20T12:00:00.000Z' },
+        history: [{ from: '2024-01-01', to: '2024-01-31', enteredAt: '2024-02-01T12:00:00.000Z' }],
+      };
+      return Promise.resolve({
+        data: { imported: 1, duplicates: 1, suggested: 0, statement: book },
+      });
+    });
+
+    await renderAccounting();
+    await waitFor(() => {
+      expect(screen.getByLabelText('Statement dates')).toHaveTextContent('Jan 1, 2024 – Jan 31, 2024');
+    });
+    expect(screen.getByText('No previous statements.')).toBeInTheDocument();
+
+    const input = screen.getByLabelText(/checking csv/i);
+    const csv = 'Date,Description,Amount\n01/15/2024,SHELL OIL,-45.20\n02/15/2024,HOME DEPOT,-62.10\n';
+    const file = new File([csv], 'checking.csv', { type: 'text/csv' });
+    const RealFileReader = global.FileReader;
+    global.FileReader = class {
+      readAsText() {
+        this.result = csv;
+        queueMicrotask(() => this.onload());
+      }
+    };
+    Object.defineProperty(input, 'files', { configurable: true, value: [file] });
+    const propKey = Object.keys(input).find((key) => key.startsWith('__reactProps'));
+    try {
+      await act(async () => {
+        await input[propKey].onChange({ target: input });
+      });
+    } finally {
+      global.FileReader = RealFileReader;
+    }
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('Statement dates')).toHaveTextContent('Jan 15, 2024 – Feb 15, 2024');
+    });
+    const history = screen.getByRole('list', { name: 'History' });
+    expect(within(history).getByText('Jan 1, 2024 – Jan 31, 2024, imported Feb 1, 2024')).toBeInTheDocument();
+    expect(screen.getByText(/Imported 1\. Already stored 1/)).toBeInTheDocument();
+  });
+
   test('renders AR, AP, tax, and job profit from the summary API', async () => {
     axios.get.mockResolvedValue({
       data: {

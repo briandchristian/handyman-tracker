@@ -34,7 +34,7 @@ import {
 } from './lib/inventoryStock.js';
 import { buildAccountingSummary, serviceJobForAccounting } from './lib/accountingSummary.js';
 import { buildTennesseeSalesTax, salesFromCustomers } from './lib/tennesseeSalesTax.js';
-import { categorizeCheckingLine, inventoryReleaseError, noteOnCheckingLine, parseCheckingCsv, planCheckingImport } from './lib/checkingImport.js';
+import { categorizeCheckingLine, checkingStatementBook, inventoryReleaseError, noteOnCheckingLine, parseCheckingCsv, planCheckingImport, statementDateRange, statementFromStoredLines, withStoredStatement } from './lib/checkingImport.js';
 import { subcontractorJobForAccounting, syncPartLines } from './lib/jobParts.js';
 import { stockStillOwed, syncServiceJobInventory } from './lib/jobLineInventory.js';
 import { lineForInventoryOnJob, totalsForJobLines } from './lib/inventoryJobLine.js';
@@ -968,6 +968,18 @@ const checkingLineSchema = new mongoose.Schema({
   createdAt: { type: Date, default: Date.now },
 });
 const CheckingLine = mongoose.model('CheckingLine', checkingLineSchema);
+
+/**
+ * One imported bank file. The newest row is the statement on display.
+ * Entering another file marks that row as history and stores the new dates.
+ */
+const checkingStatementSchema = new mongoose.Schema({
+  from: { type: String, required: true },
+  to: { type: String, required: true },
+  status: { type: String, enum: ['current', 'history'], required: true },
+  enteredAt: { type: Date, default: Date.now },
+});
+const CheckingStatement = mongoose.model('CheckingStatement', checkingStatementSchema);
 
 const laborEntrySchema = new mongoose.Schema({
   date: { type: Date, required: true },
@@ -4618,6 +4630,19 @@ app.get('/api/accounting/checking-lines', authMiddleware, adminMiddleware, async
   }
 });
 
+app.get('/api/accounting/checking-statements', authMiddleware, adminMiddleware, async (req, res) => {
+  try {
+    const docs = await CheckingStatement.find({}).lean();
+    const book = checkingStatementBook(docs);
+    if (book.current) return res.json(book);
+    const lines = await CheckingLine.find({}).select('postedDate createdAt').lean();
+    res.json(withStoredStatement(book, lines));
+  } catch (err) {
+    console.error('Error listing checking statements:', err);
+    res.status(500).json({ msg: 'Server error', error: err.message });
+  }
+});
+
 app.post('/api/accounting/checking-import', authMiddleware, adminMiddleware, async (req, res) => {
   try {
     const csv = req.body?.csv;
@@ -4657,11 +4682,36 @@ app.post('/api/accounting/checking-import', authMiddleware, adminMiddleware, asy
         if (!err.writeErrors && err.code !== 11000) throw err;
       }
     }
+    const range = statementDateRange(parsed.rows);
+    let statement;
+    if (range) {
+      const currentCount = await CheckingStatement.countDocuments({ status: 'current' });
+      if (!currentCount) {
+        const prior = statementFromStoredLines(storedLines);
+        if (prior) {
+          await CheckingStatement.create({
+            from: prior.from,
+            to: prior.to,
+            status: 'history',
+            ...(prior.enteredAt ? { enteredAt: new Date(prior.enteredAt) } : {}),
+          });
+        }
+      }
+      await CheckingStatement.updateMany({ status: 'current' }, { $set: { status: 'history' } });
+      await CheckingStatement.create({
+        from: range.from,
+        to: range.to,
+        status: 'current',
+        enteredAt: new Date(),
+      });
+      statement = checkingStatementBook(await CheckingStatement.find({}).lean());
+    }
     res.status(201).json({
       imported,
       duplicates: planned.length - imported,
       suggested: docs.filter((row) => row.status === 'suggested').length,
       skipped: parsed.skipped || 0,
+      ...(statement ? { statement } : {}),
     });
   } catch (err) {
     console.error('Error importing checking CSV:', err);

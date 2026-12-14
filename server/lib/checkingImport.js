@@ -4,6 +4,12 @@
  * two identical charges on the same day. A withdrawal within three days
  * of an expense or supplier payment with the same amount is a suggestion
  * to reconcile. It is not saved as a second cost until someone says so.
+ *
+ * Each imported file is one bank statement. Its date range is the earliest
+ * and latest posted date in that file. Entering another statement archives
+ * the previous range into History, newest first, and the range on display
+ * becomes the new file. Lines saved before those dates were recorded still
+ * count as the statement on display, using the dates already stored.
  */
 
 import { normalizeCostCenterCode } from './costCenters.js';
@@ -312,6 +318,110 @@ export function planCheckingImport({
       disposition: suggestion ? 'suggested' : 'new',
     };
   });
+}
+
+const STATEMENT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function statementStamp(value) {
+  if (value instanceof Date && !Number.isNaN(value.getTime())) return value.toISOString();
+  const raw = String(value || '').trim();
+  if (!raw) return '';
+  const parsed = new Date(raw);
+  return Number.isNaN(parsed.getTime()) ? '' : parsed.toISOString();
+}
+
+/** Earliest and latest posted date in one imported bank file. */
+export function statementDateRange(rows = []) {
+  const days = (Array.isArray(rows) ? rows : [])
+    .map((row) => postedDay(row?.postedDate))
+    .filter(Boolean)
+    .sort();
+  if (!days.length) return null;
+  return { from: days[0], to: days[days.length - 1] };
+}
+
+export function formatStatementDay(iso) {
+  const match = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!match) return '';
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return '';
+  return `${STATEMENT_MONTHS[month - 1]} ${day}, ${match[1]}`;
+}
+
+/** "Jan 15, 2024 – Feb 1, 2024", or one day when the statement covers a single date. */
+export function formatStatementRange(range) {
+  const from = formatStatementDay(range?.from);
+  const to = formatStatementDay(range?.to);
+  if (!from || !to) return '';
+  if (range.from === range.to) return from;
+  return `${from} \u2013 ${to}`;
+}
+
+function statementRecord(range, enteredAt) {
+  return {
+    from: range.from,
+    to: range.to,
+    enteredAt: statementStamp(enteredAt),
+  };
+}
+
+/**
+ * Move the statement on display into History and show the new file's dates.
+ * A missing or reversed range leaves the book unchanged.
+ */
+export function archiveCheckingStatement(book = {}, range, enteredAt = new Date().toISOString()) {
+  const history = Array.isArray(book.history) ? book.history.slice() : [];
+  const current = book.current?.from && book.current?.to ? { ...book.current } : null;
+  const from = String(range?.from || '');
+  const to = String(range?.to || '');
+  if (!from || !to || from > to) return { current, history };
+  if (current) history.unshift(current);
+  return { current: statementRecord({ from, to }, enteredAt), history };
+}
+
+/** Current statement plus older ones, newest archived first. */
+export function checkingStatementBook(docs = []) {
+  const rows = (Array.isArray(docs) ? docs : []).map((doc) => ({
+    from: String(doc?.from || ''),
+    to: String(doc?.to || ''),
+    status: doc?.status === 'current' ? 'current' : 'history',
+    enteredAt: statementStamp(doc?.enteredAt),
+  })).filter((doc) => doc.from && doc.to);
+  rows.sort((a, b) => b.enteredAt.localeCompare(a.enteredAt));
+  const currentRow = rows.find((doc) => doc.status === 'current') || null;
+  const history = rows
+    .filter((doc) => doc.status === 'history')
+    .map(({ from, to, enteredAt }) => ({ from, to, enteredAt }));
+  const current = currentRow
+    ? { from: currentRow.from, to: currentRow.to, enteredAt: currentRow.enteredAt }
+    : null;
+  return { current, history };
+}
+
+/**
+ * Transactions saved before a statement date was recorded.
+ * The range is their earliest and latest posted date, and the entered time
+ * is the latest time one of those lines was stored.
+ */
+export function statementFromStoredLines(lines = []) {
+  const range = statementDateRange(lines);
+  if (!range) return null;
+  const enteredAt = (Array.isArray(lines) ? lines : [])
+    .map((line) => statementStamp(line?.createdAt))
+    .filter(Boolean)
+    .sort()
+    .pop() || '';
+  return { ...range, enteredAt };
+}
+
+/** Keep a recorded statement. Otherwise the stored lines are the one on display. */
+export function withStoredStatement(book = {}, lines = []) {
+  const history = Array.isArray(book.history) ? book.history.slice() : [];
+  if (book.current?.from && book.current?.to) {
+    return { current: { ...book.current }, history };
+  }
+  return { current: statementFromStoredLines(lines), history };
 }
 
 export function noteOnCheckingLine(line = {}, note = '') {

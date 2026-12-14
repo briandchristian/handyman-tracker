@@ -6,14 +6,23 @@
  * Cost centers cover expenses. Deposits, transfers, owner draws, and
  * payments already on a job have their own categories so every line can be filed.
  * Nothing hits the P&L until it is categorized, and a reconciled line stays off.
+ * Each file is a statement. Its date range is the earliest and latest posted
+ * date. A later file archives that range into History and becomes the range
+ * on display.
  */
 
 import {
+  archiveCheckingStatement,
   categorizeCheckingLine,
+  checkingStatementBook,
+  formatStatementRange,
+  statementFromStoredLines,
+  withStoredStatement,
   inventoryReleaseError,
   noteOnCheckingLine,
   parseCheckingCsv,
   planCheckingImport,
+  statementDateRange,
 } from '../lib/checkingImport.js';
 
 const SIGNED = [
@@ -163,6 +172,132 @@ describe('planCheckingImport', () => {
       expenses: [{ _id: 'e1', date: '2024-01-15', amount: 45.2, payee: 'Shell' }],
     });
     expect(planned[0].disposition).toBe('new');
+  });
+});
+
+describe('bank statement date range', () => {
+  test('uses the earliest and latest posted dates in the file', () => {
+    const rows = parseCheckingCsv([
+      'Date,Description,Amount',
+      '02/01/2024,HOME DEPOT,-62.10',
+      '01/15/2024,SHELL OIL,-45.20',
+      '01/16/2024,CUSTOMER DEPOSIT,800.00',
+    ].join('\n')).rows;
+    expect(statementDateRange(rows)).toEqual({ from: '2024-01-15', to: '2024-02-01' });
+  });
+
+  test('a one-day statement has the same start and end', () => {
+    const rows = parseCheckingCsv('Date,Description,Amount\n01/15/2024,SHELL OIL,-45.20\n').rows;
+    expect(statementDateRange(rows)).toEqual({ from: '2024-01-15', to: '2024-01-15' });
+  });
+
+  test('has no range when the file has no dated lines', () => {
+    expect(statementDateRange([])).toBeNull();
+    expect(statementDateRange([{ postedDate: '', amount: 1 }])).toBeNull();
+  });
+
+  test('formats a span and a single day', () => {
+    expect(formatStatementRange({ from: '2024-01-15', to: '2024-02-01' })).toBe('Jan 15, 2024 – Feb 1, 2024');
+    expect(formatStatementRange({ from: '2024-01-15', to: '2024-01-15' })).toBe('Jan 15, 2024');
+    expect(formatStatementRange(null)).toBe('');
+  });
+
+  test('the first statement is current and history is empty', () => {
+    expect(archiveCheckingStatement(
+      {},
+      { from: '2024-01-01', to: '2024-01-31' },
+      '2024-02-01T12:00:00.000Z'
+    )).toEqual({
+      current: { from: '2024-01-01', to: '2024-01-31', enteredAt: '2024-02-01T12:00:00.000Z' },
+      history: [],
+    });
+  });
+
+  test('entering another statement archives the previous range and shows the new one', () => {
+    const first = archiveCheckingStatement(
+      {},
+      { from: '2024-01-01', to: '2024-01-31' },
+      '2024-02-01T12:00:00.000Z'
+    );
+    const second = archiveCheckingStatement(
+      first,
+      { from: '2024-01-15', to: '2024-02-15' },
+      '2024-02-20T12:00:00.000Z'
+    );
+    expect(second.current).toEqual({
+      from: '2024-01-15',
+      to: '2024-02-15',
+      enteredAt: '2024-02-20T12:00:00.000Z',
+    });
+    expect(second.history).toEqual([
+      { from: '2024-01-01', to: '2024-01-31', enteredAt: '2024-02-01T12:00:00.000Z' },
+    ]);
+    const third = archiveCheckingStatement(
+      second,
+      { from: '2024-02-01', to: '2024-02-29' },
+      '2024-03-02T12:00:00.000Z'
+    );
+    expect(third.current).toMatchObject({ from: '2024-02-01', to: '2024-02-29' });
+    expect(third.history.map((item) => item.from)).toEqual(['2024-01-15', '2024-01-01']);
+    expect(second.history).toHaveLength(1);
+  });
+
+  test('keeps the current statement when the new range is not usable', () => {
+    const first = archiveCheckingStatement(
+      {},
+      { from: '2024-01-01', to: '2024-01-31' },
+      '2024-02-01T12:00:00.000Z'
+    );
+    const missing = archiveCheckingStatement(first, null, '2024-03-02T12:00:00.000Z');
+    const reversed = archiveCheckingStatement(
+      first,
+      { from: '2024-03-01', to: '2024-02-01' },
+      '2024-03-02T12:00:00.000Z'
+    );
+    expect(missing).toEqual({ current: first.current, history: [] });
+    expect(reversed.current).toEqual(first.current);
+    expect(reversed.history).toEqual([]);
+    expect(first.history).toEqual([]);
+  });
+
+  test('lines saved before statement dates were recorded still have a range', () => {
+    const lines = [
+      { postedDate: new Date('2024-03-02T12:00:00.000Z'), createdAt: new Date('2024-03-05T15:00:00.000Z') },
+      { postedDate: '2024-02-01', createdAt: '2024-03-04T15:00:00.000Z' },
+    ];
+    expect(statementFromStoredLines(lines)).toEqual({
+      from: '2024-02-01',
+      to: '2024-03-02',
+      enteredAt: '2024-03-05T15:00:00.000Z',
+    });
+    expect(statementFromStoredLines([])).toBeNull();
+    expect(withStoredStatement({ current: null, history: [] }, lines).current.from).toBe('2024-02-01');
+  });
+
+  test('a statement already on the books is not replaced by the stored lines', () => {
+    const book = {
+      current: { from: '2024-04-01', to: '2024-04-30', enteredAt: '2024-05-01T12:00:00.000Z' },
+      history: [{ from: '2024-03-01', to: '2024-03-31', enteredAt: '2024-04-01T12:00:00.000Z' }],
+    };
+    const lines = [{ postedDate: '2024-01-01', createdAt: '2024-06-01T12:00:00.000Z' }];
+    expect(withStoredStatement(book, lines)).toEqual(book);
+  });
+
+  test('lists the current statement and older ones newest first', () => {
+    const book = checkingStatementBook([
+      { from: '2024-01-01', to: '2024-01-31', status: 'history', enteredAt: new Date('2024-02-01T12:00:00.000Z') },
+      { from: '2024-02-01', to: '2024-02-29', status: 'current', enteredAt: '2024-03-02T12:00:00.000Z' },
+      { from: '2024-01-15', to: '2024-02-15', status: 'history', enteredAt: '2024-02-20T12:00:00.000Z' },
+    ]);
+    expect(book.current).toEqual({
+      from: '2024-02-01',
+      to: '2024-02-29',
+      enteredAt: '2024-03-02T12:00:00.000Z',
+    });
+    expect(book.history).toEqual([
+      { from: '2024-01-15', to: '2024-02-15', enteredAt: '2024-02-20T12:00:00.000Z' },
+      { from: '2024-01-01', to: '2024-01-31', enteredAt: '2024-02-01T12:00:00.000Z' },
+    ]);
   });
 });
 
