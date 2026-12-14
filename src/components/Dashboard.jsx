@@ -1,6 +1,7 @@
 import { Link, useSearchParams } from 'react-router-dom';
 import { useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
+import { authConfig } from '../services/apiClient';
 import { format } from 'date-fns';
 import API_BASE_URL from '../config/api';
 import {
@@ -90,7 +91,7 @@ export default function Dashboard() {
   }, []);
 
   const fetchAllProjects = async () => {
-    const headers = { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } };
+    const headers = authConfig();
     try {
       const [customerResult, orderResult] = await Promise.allSettled([
         axios.get(`${API_BASE_URL}/api/customers`, headers),
@@ -168,7 +169,7 @@ export default function Dashboard() {
     axios.put(
       `${API_BASE_URL}/api/customers/${customerId}/hero-bid-notice`,
       {},
-      { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } }
+      authConfig()
     ).catch((err) => {
       console.error('Failed to clear new customer bid notice:', err);
     });

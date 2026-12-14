@@ -13,6 +13,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import axios from 'axios';
+import { authConfig } from '../services/apiClient';
 import API_BASE_URL from '../config/api';
 import {
   DEFAULT_PRINCIPAL,
@@ -60,9 +61,6 @@ function withCue(tone) {
   return `w-full p-2 border rounded text-slate-900 ${cue}`;
 }
 
-const authHeaders = () => ({
-  headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
-});
 
 const emptyEquipmentLine = () => ({
   description: '',
@@ -168,7 +166,7 @@ export default function SubcontractorWorkOrderPage() {
   const [quickPickNotice, setQuickPickNotice] = useState(null);
 
   const loadOrders = async () => {
-    const res = await axios.get(`${API_BASE_URL}/api/subcontractor-work-orders`, authHeaders());
+    const res = await axios.get(`${API_BASE_URL}/api/subcontractor-work-orders`, authConfig());
     setOrders(Array.isArray(res.data) ? res.data : []);
   };
 
@@ -177,7 +175,7 @@ export default function SubcontractorWorkOrderPage() {
     let cancelled = false;
     (async () => {
       try {
-        const res = await axios.get(`${API_BASE_URL}/api/subcontractor-work-orders`, authHeaders());
+        const res = await axios.get(`${API_BASE_URL}/api/subcontractor-work-orders`, authConfig());
         if (!cancelled) setOrders(Array.isArray(res.data) ? res.data : []);
       } catch (err) {
         if (!cancelled) setError(err.response?.data?.msg || 'Failed to load work orders');
@@ -193,7 +191,7 @@ export default function SubcontractorWorkOrderPage() {
   useEffect(() => {
     if (!editing) return undefined;
     let cancelled = false;
-    axios.get(`${API_BASE_URL}/api/quick-picks`, authHeaders())
+    axios.get(`${API_BASE_URL}/api/quick-picks`, authConfig())
       .then((res) => {
         if (cancelled) return;
         const list = res.data?.quickPicks;
@@ -272,7 +270,7 @@ export default function SubcontractorWorkOrderPage() {
         sku: line.sku,
         price: line.sold,
         paid: line.cost,
-      }, authHeaders());
+      }, authConfig());
       const saved = res.data;
       setQuickPicks((prev) => orderQuickPicks([...prev.filter((item) => item._id !== saved._id), saved]));
       setQuickPickNotice({ index, id: saved._id, ok: true, text: 'Saved to Quick Pick' });
@@ -291,7 +289,7 @@ export default function SubcontractorWorkOrderPage() {
     if (next.every((pick, index) => String(pick._id) === String(previous[index]?._id))) return;
     setQuickPicks(next);
     try {
-      await axios.put(`${API_BASE_URL}/api/quick-picks/order`, { ids: next.map((pick) => pick._id) }, authHeaders());
+      await axios.put(`${API_BASE_URL}/api/quick-picks/order`, { ids: next.map((pick) => pick._id) }, authConfig());
     } catch (err) {
       setQuickPicks(previous);
       setQuickPickNotice({ index: -1, ok: false, text: err.response?.data?.msg || 'Failed to save quick pick order' });
@@ -332,7 +330,7 @@ export default function SubcontractorWorkOrderPage() {
         const res = await axios.post(
           `${API_BASE_URL}/api/subcontractor-work-orders`,
           checked.value,
-          authHeaders()
+          authConfig()
         );
         const id = res.data?._id;
         navigate(id ? `/subcontractor/${id}` : '/subcontractor', {
@@ -343,7 +341,7 @@ export default function SubcontractorWorkOrderPage() {
       await axios.put(
         `${API_BASE_URL}/api/subcontractor-work-orders/${workOrderId}`,
         checked.value,
-        authHeaders()
+        authConfig()
       );
       setSaveNotice('Work order saved');
       await loadOrders();
@@ -358,7 +356,7 @@ export default function SubcontractorWorkOrderPage() {
     const label = order?.workOrderNumber || form.workOrderNumber || 'this work order';
     if (!window.confirm(`Delete work order ${label}?`)) return;
     try {
-      await axios.delete(`${API_BASE_URL}/api/subcontractor-work-orders/${workOrderId}`, authHeaders());
+      await axios.delete(`${API_BASE_URL}/api/subcontractor-work-orders/${workOrderId}`, authConfig());
       navigate('/subcontractor');
     } catch (err) {
       setError(err.response?.data?.msg || 'Failed to delete work order');

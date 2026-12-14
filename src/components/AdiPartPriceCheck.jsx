@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import axios from 'axios';
+import { authConfig } from '../services/apiClient';
 import API_BASE_URL from '../config/api';
 import { fetchAdiPriceInventory } from '../services/adiSupplierApi';
 import { handleApiError, formatErrorAlert } from '../utils/errorHandler';
@@ -106,9 +107,7 @@ export default function AdiPartPriceCheck({ suppliers = [], purchaseOrders = [],
     setAddError('');
     try {
       const record = inventoryRecordFromAdiPrice(result.line, supplier?._id || '');
-      await axios.post(`${API_BASE_URL}/api/inventory`, record, {
-        headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
-      });
+      await axios.post(`${API_BASE_URL}/api/inventory`, record, authConfig());
       setAdded(true);
       if (onAdded) await onAdded();
     } catch (err) {

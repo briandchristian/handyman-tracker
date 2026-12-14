@@ -8,6 +8,7 @@
 import { format } from 'date-fns';
 import { jsPDF } from 'jspdf';
 import axios from 'axios';
+import { authConfig } from '../services/apiClient';
 import { strFromU8, unzipSync } from 'fflate';
 import API_BASE_URL from '../config/api';
 import { adiItemNumberFromSku } from './adiIntegration.js';
@@ -493,9 +494,7 @@ export function renderBidDocument(doc, document = {}, { headerLogo = null, agree
 export async function loadBidTemplate() {
   try {
     const token = typeof localStorage !== 'undefined' ? localStorage.getItem('token') : '';
-    const res = await axios.get(`${API_BASE_URL}/api/settings/bid-template`, {
-      headers: { Authorization: `Bearer ${token || ''}` },
-    });
+    const res = await axios.get(`${API_BASE_URL}/api/settings/bid-template`, authConfig({}, token || ''));
     const saved = res?.data?.template;
     if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return normalizeBidTemplate();
     return normalizeBidTemplate(saved);

@@ -54,6 +54,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { JOB_LABOR_WORK_TYPES, LABOR_WORK_TYPES } from '../constants/laborWorkTypes';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import axios from 'axios';
+import { authConfig } from '../services/apiClient';
 import API_BASE_URL from '../config/api';
 import { PROJECT_WORK_TYPES, DEFAULT_PROJECT_WORK_TYPE } from '../constants/projectWorkTypes';
 import { forwardChoices } from '../../server/lib/jobStatus.js';
@@ -472,7 +473,7 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
     editorSeed.current = jobPage ? editorForPage(customer, jobPage) : null;
   }
   const seeded = editorSeed.current;
-  const auth = { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } };
+  const auth = authConfig();
   const jobs = customer.serviceJobs || [];
   const bids = customer.bids || [];
   const openJobs = useMemo(() => activeRecords(jobs), [jobs]);

@@ -5,6 +5,7 @@
 
 import { useEffect, useState } from 'react';
 import axios from 'axios';
+import { authConfig } from '../services/apiClient';
 import { useNavigate } from 'react-router-dom';
 import { format } from 'date-fns';
 import API_BASE_URL from '../config/api';
@@ -36,9 +37,7 @@ export default function CustomerMyInfo() {
       return;
     }
     axios
-      .get(`${API_BASE_URL}/api/customer/me`, {
-        headers: { Authorization: `Bearer ${token}` }
-      })
+      .get(`${API_BASE_URL}/api/customer/me`, authConfig())
       .then(res => {
         setCustomer(res.data.customer);
         const prof = res.data.profile || { phone: '', address: '' };
@@ -60,12 +59,11 @@ export default function CustomerMyInfo() {
 
   const handleSaveProfile = async () => {
     setSaving(true);
-    const token = localStorage.getItem('token');
     try {
       const res = await axios.put(
         `${API_BASE_URL}/api/customer/me`,
         { phone: editProfile.phone, address: editProfile.address },
-        { headers: { Authorization: `Bearer ${token}` } }
+        authConfig()
       );
       setProfile(res.data.profile || { phone: '', address: '' });
       setEditProfile(res.data.profile || { phone: '', address: '' });
@@ -91,7 +89,6 @@ export default function CustomerMyInfo() {
       return;
     }
     setSubmittingBid(true);
-    const token = localStorage.getItem('token');
     try {
       const res = await axios.post(
         `${API_BASE_URL}/api/customer/me/bid`,
@@ -101,13 +98,13 @@ export default function CustomerMyInfo() {
           phone: newBidPhone?.trim() || undefined,
           address: newBidAddress?.trim() || undefined
         },
-        { headers: { Authorization: `Bearer ${token}` } }
+        authConfig()
       );
       setSaveNotice(res.data.msg || 'Request submitted');
       setNewBidProjectName('');
       setNewBidProjectDescription('');
       axios
-        .get(`${API_BASE_URL}/api/customer/me`, { headers: { Authorization: `Bearer ${token}` } })
+        .get(`${API_BASE_URL}/api/customer/me`, authConfig())
         .then(r => {
           setCustomer(r.data.customer);
         })

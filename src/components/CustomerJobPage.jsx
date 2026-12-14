@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useLocation, useParams } from 'react-router-dom';
 import axios from 'axios';
+import { authConfig } from '../services/apiClient';
 import API_BASE_URL from '../config/api';
 import CustomerWork from './CustomerWork';
 
@@ -20,9 +21,7 @@ export default function CustomerJobPage() {
 
   const loadCustomer = useCallback(async () => {
     try {
-      const res = await axios.get(`${API_BASE_URL}/api/customers/${customerId}`, {
-        headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
-      });
+      const res = await axios.get(`${API_BASE_URL}/api/customers/${customerId}`, authConfig());
       setCustomer(res.data);
       setError('');
       return res.data;

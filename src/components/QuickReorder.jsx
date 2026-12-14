@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import axios from 'axios';
+import { authConfig } from '../services/apiClient';
 import API_BASE_URL from '../config/api';
 
 export default function QuickReorder({ onCreatePO, onCreateManualPO, initialExpanded = false }) {
@@ -15,10 +16,7 @@ export default function QuickReorder({ onCreatePO, onCreateManualPO, initialExpa
 
   const fetchFrequentItems = async () => {
     try {
-      const token = localStorage.getItem('token');
-      const res = await axios.get(`${API_BASE_URL}/api/inventory?lowStock=false`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      const res = await axios.get(`${API_BASE_URL}/api/inventory?lowStock=false`, authConfig());
       // Get top 10 items (could be based on frequency in future)
       setFrequentItems(res.data.slice(0, 10));
     } catch (err) {
@@ -28,10 +26,7 @@ export default function QuickReorder({ onCreatePO, onCreateManualPO, initialExpa
 
   const fetchLowStockItems = async () => {
     try {
-      const token = localStorage.getItem('token');
-      const res = await axios.get(`${API_BASE_URL}/api/inventory?lowStock=true`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      const res = await axios.get(`${API_BASE_URL}/api/inventory?lowStock=true`, authConfig());
       setLowStockItems(res.data);
     } catch (err) {
       console.error('Error fetching low stock items:', err);

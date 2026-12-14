@@ -9,6 +9,7 @@
 import { useEffect, useState } from 'react';
 import { format } from 'date-fns';
 import axios from 'axios';
+import { authConfig } from '../services/apiClient';
 import API_BASE_URL from '../config/api';
 import FormStatus from './FormStatus';
 import SectionToggle from './SectionToggle';
@@ -18,9 +19,6 @@ import {
 } from '../utils/bidAlertRecipients';
 import { downloadSentBidAlertsCsv } from '../utils/bidAlertCsv';
 
-const authHeaders = () => ({
-  headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
-});
 
 function formatSentAt(value) {
   const date = new Date(value);
@@ -44,7 +42,7 @@ export default function BidAlertSettings() {
     let cancelled = false;
     (async () => {
       try {
-        const res = await axios.get(`${API_BASE_URL}/api/settings/bid-alerts`, authHeaders());
+        const res = await axios.get(`${API_BASE_URL}/api/settings/bid-alerts`, authConfig());
         if (cancelled) return;
         const recipients = Array.isArray(res.data?.recipients) ? res.data.recipients : [];
         setRows(recipients.length ? recipients : ['']);
@@ -100,7 +98,7 @@ export default function BidAlertSettings() {
       const res = await axios.put(
         `${API_BASE_URL}/api/settings/bid-alerts`,
         { recipients: parsed.recipients },
-        authHeaders()
+        authConfig()
       );
       const saved = Array.isArray(res.data?.recipients) ? res.data.recipients : parsed.recipients;
       setRows(saved.length ? saved : ['']);
@@ -128,7 +126,7 @@ export default function BidAlertSettings() {
       setDeleting(true);
       const res = await axios.delete(
         `${API_BASE_URL}/api/settings/bid-alerts/sent`,
-        { ...authHeaders(), data: { ids: selectedIds } }
+        { ...authConfig(), data: { ids: selectedIds } }
       );
       setSent(Array.isArray(res.data?.sent) ? res.data.sent : []);
       setSelectedIds([]);

@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import axios from 'axios';
+import { authConfig } from '../services/apiClient';
 import { format } from 'date-fns';
 import API_BASE_URL from '../config/api';
 import CameraCapture from './CameraCapture';
@@ -88,10 +89,7 @@ export default function PurchaseOrders() {
   const fetchPOs = async () => {
     try {
       setLoading(true);
-      const token = localStorage.getItem('token');
-      const res = await axios.get(`${API_BASE_URL}/api/purchase-orders`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const res = await axios.get(`${API_BASE_URL}/api/purchase-orders`, authConfig());
 
       setPOs(res.data);
     } catch (err) {
@@ -505,7 +503,6 @@ export function PODetailModal({ po, onClose, onUpdate, onSync }) {
     if (nextStatus === (po.status || 'Draft')) return;
     statusSyncStarted.current = true;
     const inquiryStatus = summary?.status || po.adiIntegration?.lastInquiryStatus || '';
-    const token = localStorage.getItem('token');
     axios.put(
       `${API_BASE_URL}/api/purchase-orders/${po._id}`,
       {
@@ -516,7 +513,7 @@ export function PODetailModal({ po, onClose, onUpdate, onSync }) {
         },
         status: nextStatus,
       },
-      { headers: { Authorization: `Bearer ${token}` } }
+      authConfig()
     ).then(() => {
       setStatus(nextStatus);
       setAdiInquirySnapshot((current) => ({ ...current, status: inquiryStatus || current.status }));
@@ -564,11 +561,10 @@ export function PODetailModal({ po, onClose, onUpdate, onSync }) {
     const supplierId = po.supplier?._id;
     if (!supplierId || !customerNumber) return;
     try {
-      const token = localStorage.getItem('token');
       await axios.put(
         `${API_BASE_URL}/api/suppliers/${supplierId}`,
         { adiAccount: { customerNumber, customerSuffix } },
-        { headers: { Authorization: `Bearer ${token}` } }
+        authConfig()
       );
       onSync?.(po._id, {
         supplier: {
@@ -610,7 +606,6 @@ export function PODetailModal({ po, onClose, onUpdate, onSync }) {
         priceLines: applied.priceLines,
         lastSyncedAt: syncedAt,
       });
-      const token = localStorage.getItem('token');
       await axios.put(
         `${API_BASE_URL}/api/purchase-orders/${po._id}`,
         {
@@ -621,7 +616,7 @@ export function PODetailModal({ po, onClose, onUpdate, onSync }) {
           total: applied.total,
           adiIntegration: integration,
         },
-        { headers: { Authorization: `Bearer ${token}` } }
+        authConfig()
       );
 
       setDisplayItems(applied.items);
@@ -660,11 +655,10 @@ export function PODetailModal({ po, onClose, onUpdate, onSync }) {
   };
 
   const persistAdiIntegration = async (adiIntegrationPayload, extra = {}) => {
-    const token = localStorage.getItem('token');
     await axios.put(
       `${API_BASE_URL}/api/purchase-orders/${po._id}`,
       { adiIntegration: adiIntegrationPayload, ...extra },
-      { headers: { Authorization: `Bearer ${token}` } }
+      authConfig()
     );
     if (adiIntegrationPayload.lastSyncedAt !== undefined) {
       setAdiLastSyncedAt(adiIntegrationPayload.lastSyncedAt);
@@ -922,8 +916,7 @@ export function PODetailModal({ po, onClose, onUpdate, onSync }) {
 
   const handleUpdateStatus = async (newStatus) => {
     try {
-      const token = localStorage.getItem('token');
-      const headers = { Authorization: `Bearer ${token}` };
+      const headers = authConfig().headers;
 
       if (newStatus === 'Received') {
         const response = await axios.post(
@@ -956,11 +949,10 @@ export function PODetailModal({ po, onClose, onUpdate, onSync }) {
 
   const spreadLandedCost = async () => {
     try {
-      const token = localStorage.getItem('token');
       await axios.post(
         `${API_BASE_URL}/api/purchase-orders/${po._id}/spread-landed-cost`,
         {},
-        { headers: { Authorization: `Bearer ${token}` } }
+        authConfig()
       );
       setLandedApplied(true);
       onUpdate('Tax and shipping are on the part cost');
@@ -971,7 +963,6 @@ export function PODetailModal({ po, onClose, onUpdate, onSync }) {
 
   const handleSave = async () => {
     try {
-      const token = localStorage.getItem('token');
       await axios.put(
         `${API_BASE_URL}/api/purchase-orders/${po._id}`,
         {
@@ -982,9 +973,7 @@ export function PODetailModal({ po, onClose, onUpdate, onSync }) {
           // Preserve ADI metadata so manual PO edits do not drop integration state.
           adiIntegration: buildAdiIntegrationPayload(),
         },
-        {
-          headers: { Authorization: `Bearer ${token}` },
-        }
+        authConfig()
       );
 
       onUpdate('Purchase order saved');

@@ -7,6 +7,7 @@
  */
 import { useEffect, useState } from 'react';
 import axios from 'axios';
+import { authConfig } from '../services/apiClient';
 import { Link } from 'react-router-dom';
 import API_BASE_URL from '../config/api';
 import { AlignedFormGrid, AlignedFormField } from './common/AlignedFormGrid';
@@ -52,13 +53,13 @@ export default function Customers() {
   }, []);
 
   const fetchCustomers = async () => {
-    const res = await axios.get(`${API_BASE_URL}/api/customers`, { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } });
+    const res = await axios.get(`${API_BASE_URL}/api/customers`, authConfig());
     setCustomers(res.data);
   };
 
   const addCustomer = async () => {
     try {
-      await axios.post(`${API_BASE_URL}/api/customers`, newCustomer, { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } });
+      await axios.post(`${API_BASE_URL}/api/customers`, newCustomer, authConfig());
       setNewCustomer({ name: '', email: '', phone: '', address: '', accountNumber: '', kind: '' });
       setSaveNotice('Customer saved');
       fetchCustomers();
@@ -75,7 +76,7 @@ export default function Customers() {
       ? `This customer has a job with materials, a bid worksheet, payments, or a bid amount. Remove ${label} anyway?`
       : `Remove ${label}?`;
     if (!window.confirm(message)) return;
-    await axios.delete(`${API_BASE_URL}/api/customers/${customer._id}`, { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } });
+    await axios.delete(`${API_BASE_URL}/api/customers/${customer._id}`, authConfig());
     fetchCustomers();
   };
 

@@ -8,6 +8,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import axios from 'axios';
+import { authConfig } from '../services/apiClient';
 import API_BASE_URL from '../config/api';
 import { COST_CENTERS } from '../constants/costCenters';
 import { checkingCategoryChoices } from '../../server/lib/checkingCategories.js';
@@ -56,9 +57,6 @@ const rateLabel = (value) => {
   return money(value);
 };
 
-const authHeaders = () => ({
-  headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
-});
 
 function asList(data) {
   return Array.isArray(data) ? data : [];
@@ -131,14 +129,13 @@ export default function Accounting() {
   const [receiptError, setReceiptError] = useState('');
 
   const loadSummary = async (range = { from, to }) => {
-    const token = localStorage.getItem('token');
     const params = new URLSearchParams();
     if (range.from) params.set('from', range.from);
     if (range.to) params.set('to', range.to);
     const qs = params.toString();
     const res = await axios.get(
       `${API_BASE_URL}/api/accounting/summary${qs ? `?${qs}` : ''}`,
-      { headers: { Authorization: `Bearer ${token}` } }
+      authConfig()
     );
     setSummary(res.data);
   };
@@ -152,7 +149,7 @@ export default function Accounting() {
   };
 
   const loadLedger = async (range = { from, to }) => {
-    const headers = authHeaders();
+    const headers = authConfig();
     const qs = rangeQuery(range);
     const [expenseRes, laborRes] = await Promise.all([
       axios.get(`${API_BASE_URL}/api/expenses${qs}`, headers).catch(() => ({ data: [] })),
@@ -163,7 +160,7 @@ export default function Accounting() {
   };
 
   const loadChecking = async () => {
-    const headers = authHeaders();
+    const headers = authConfig();
     const [linesRes, statementRes] = await Promise.all([
       axios.get(`${API_BASE_URL}/api/accounting/checking-lines`, headers).catch(() => ({ data: [] })),
       axios.get(`${API_BASE_URL}/api/accounting/checking-statements`, headers).catch(() => null),
@@ -176,7 +173,7 @@ export default function Accounting() {
     try {
       const res = await axios.get(
         `${API_BASE_URL}/api/accounting/tennessee-sales-tax${rangeQuery(range)}`,
-        authHeaders()
+        authConfig()
       );
       setSalesTax(res.data?.kind === 'tennessee-sales-tax' ? res.data : null);
     } catch {
@@ -193,7 +190,7 @@ export default function Accounting() {
   };
 
   const loadAux = async () => {
-    const headers = authHeaders();
+    const headers = authConfig();
     const [centersRes, customersRes, workOrdersRes] = await Promise.all([
       axios.get(`${API_BASE_URL}/api/cost-centers`, headers).catch(() => ({ data: COST_CENTERS })),
       axios.get(`${API_BASE_URL}/api/customers`, headers).catch(() => ({ data: [] })),
@@ -218,7 +215,7 @@ export default function Accounting() {
         taxCollected: 0,
       });
     } else {
-      axios.get(`${API_BASE_URL}/api/settings/company-labor`, authHeaders())
+      axios.get(`${API_BASE_URL}/api/settings/company-labor`, authConfig())
         .then((res) => setCompanyRate(String(res.data?.customerLaborRate ?? '')))
         .catch(() => {});
     }
@@ -308,7 +305,7 @@ export default function Accounting() {
     setFormError('');
     try {
       const path = row.source === 'time' ? `/api/labor-entries/${row.sourceId}` : `/api/expenses/${row.sourceId}`;
-      await axios.delete(`${API_BASE_URL}${path}`, authHeaders());
+      await axios.delete(`${API_BASE_URL}${path}`, authConfig());
       await loadPeriod({ from, to });
     } catch (err) {
       setFormError(err.response?.data?.msg || 'Failed to delete ledger row');
@@ -377,7 +374,7 @@ export default function Accounting() {
           workOrderId: line.workOrderId,
           amount: line.amount,
         })),
-      }, authHeaders());
+      }, authConfig());
       setReceiptForm(emptyReceipt());
       setSaveNotice('Brinks receipt saved');
       await Promise.all([loadPeriod({ from, to }), loadAux()]);
@@ -389,7 +386,7 @@ export default function Accounting() {
   const markReceiptComplete = async (receipt) => {
     setReceiptError('');
     try {
-      await axios.put(`${API_BASE_URL}/api/brinks-receipts/${receipt.id}`, { complete: true }, authHeaders());
+      await axios.put(`${API_BASE_URL}/api/brinks-receipts/${receipt.id}`, { complete: true }, authConfig());
       setSaveNotice('Brinks deposit marked complete');
       await loadPeriod({ from, to });
     } catch (err) {
@@ -417,7 +414,7 @@ export default function Accounting() {
       const res = await axios.post(
         `${API_BASE_URL}/api/accounting/checking-import`,
         { csv },
-        authHeaders()
+        authConfig()
       );
       const data = res.data || {};
       if (data.statement) setStatements(statementBook(data.statement));
@@ -441,7 +438,7 @@ export default function Accounting() {
       payload.projectId = projectId;
     }
     try {
-      await axios.put(`${API_BASE_URL}/api/accounting/checking-lines/${line._id}`, payload, authHeaders());
+      await axios.put(`${API_BASE_URL}/api/accounting/checking-lines/${line._id}`, payload, authConfig());
       setSaveNotice('Category saved');
       await loadPeriod({ from, to });
     } catch (err) {
@@ -456,7 +453,7 @@ export default function Accounting() {
       await axios.put(
         `${API_BASE_URL}/api/accounting/checking-lines/${line._id}`,
         { note: draft.note || '' },
-        authHeaders()
+        authConfig()
       );
       setSaveNotice('Note saved');
       await loadPeriod({ from, to });
@@ -471,7 +468,7 @@ export default function Accounting() {
       await axios.put(
         `${API_BASE_URL}/api/accounting/checking-lines/${line._id}`,
         { confirmMatch: true },
-        authHeaders()
+        authConfig()
       );
       setSaveNotice('Match saved');
       await loadPeriod({ from, to });
@@ -498,7 +495,7 @@ export default function Accounting() {
         payload.customerId = customerId;
         payload.projectId = projectId;
       }
-      await axios.post(`${API_BASE_URL}/api/expenses`, payload, authHeaders());
+      await axios.post(`${API_BASE_URL}/api/expenses`, payload, authConfig());
       setSaveNotice('Expense saved');
       setExpenseForm({ ...expenseForm, amount: '', payee: '', description: '', job: '' });
       await loadPeriod({ from, to });
@@ -517,7 +514,7 @@ export default function Accounting() {
         workType: laborForm.workType,
         notes: laborForm.notes,
       };
-      await axios.post(`${API_BASE_URL}/api/labor-entries`, payload, authHeaders());
+      await axios.post(`${API_BASE_URL}/api/labor-entries`, payload, authConfig());
       setSaveNotice('Time saved');
       setLaborForm({ ...laborForm, hours: '', notes: '' });
       await loadPeriod({ from, to });
@@ -542,7 +539,7 @@ export default function Accounting() {
       const res = await axios.put(
         `${API_BASE_URL}/api/settings/company-labor`,
         { customerLaborRate: Number(companyRate) },
-        authHeaders(),
+        authConfig(),
       );
       setCompanyRate(String(res.data.customerLaborRate));
       setSaveNotice('Company labor rate saved');

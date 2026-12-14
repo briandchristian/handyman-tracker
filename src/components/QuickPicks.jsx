@@ -15,6 +15,7 @@
  */
 import { useEffect, useState } from 'react';
 import axios from 'axios';
+import { authConfig } from '../services/apiClient';
 import API_BASE_URL from '../config/api';
 import FormStatus from './FormStatus';
 import QuickPickList from './QuickPickList';
@@ -40,9 +41,6 @@ import {
   quickPickStock,
 } from '../utils/quickPicks';
 
-const authHeaders = () => ({
-  headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
-});
 
 function emptyFields() {
   return { description: '', sku: '', price: '', paid: '' };
@@ -162,7 +160,7 @@ export default function QuickPicks() {
   const [status, setStatus] = useState({ message: '', tone: 'success' });
 
   const loadInventory = async () => {
-    const res = await axios.get(`${API_BASE_URL}/api/inventory`, authHeaders());
+    const res = await axios.get(`${API_BASE_URL}/api/inventory`, authConfig());
     const shelf = Array.isArray(res.data) ? res.data : [];
     setInventoryItems(shelf);
     return shelf;
@@ -173,9 +171,9 @@ export default function QuickPicks() {
     (async () => {
       try {
         const [pickRes, inventoryRes, brinksRes] = await Promise.all([
-          axios.get(`${API_BASE_URL}/api/quick-picks`, authHeaders()),
-          axios.get(`${API_BASE_URL}/api/inventory`, authHeaders()),
-          axios.get(`${API_BASE_URL}/api/brinks-price-list`, authHeaders()),
+          axios.get(`${API_BASE_URL}/api/quick-picks`, authConfig()),
+          axios.get(`${API_BASE_URL}/api/inventory`, authConfig()),
+          axios.get(`${API_BASE_URL}/api/brinks-price-list`, authConfig()),
         ]);
         if (cancelled) return;
         const list = orderQuickPicks(Array.isArray(pickRes.data) ? pickRes.data : (pickRes.data?.quickPicks || []));
@@ -218,7 +216,7 @@ export default function QuickPicks() {
       return;
     }
     try {
-      const res = await axios.post(`${API_BASE_URL}/api/quick-picks`, blank, authHeaders());
+      const res = await axios.post(`${API_BASE_URL}/api/quick-picks`, blank, authConfig());
       remember(res.data);
       setBlank(emptyFields());
       setBlankUseBhsPrice(false);
@@ -235,7 +233,7 @@ export default function QuickPicks() {
       return;
     }
     try {
-      const res = await axios.put(`${API_BASE_URL}/api/quick-picks/${pick._id}`, draft, authHeaders());
+      const res = await axios.put(`${API_BASE_URL}/api/quick-picks/${pick._id}`, draft, authConfig());
       remember(res.data);
     } catch (err) {
       setStatus({ message: err.response?.data?.msg || 'Failed to save quick pick', tone: 'error' });
@@ -250,7 +248,7 @@ export default function QuickPicks() {
       return;
     }
     try {
-      const res = await axios.post(`${API_BASE_URL}/api/quick-picks`, body, authHeaders());
+      const res = await axios.post(`${API_BASE_URL}/api/quick-picks`, body, authConfig());
       remember(res.data);
     } catch (err) {
       setStatus({ message: err.response?.data?.msg || 'Failed to save quick pick', tone: 'error' });
@@ -262,7 +260,7 @@ export default function QuickPicks() {
     const url = action.kind === 'stock'
       ? `${API_BASE_URL}/api/inventory/${action.itemId}/stock`
       : `${API_BASE_URL}/api/inventory`;
-    await axios.post(url, action.body, authHeaders());
+    await axios.post(url, action.body, authConfig());
     await loadInventory();
     setStatus({ message, tone: 'success' });
     return true;
@@ -307,7 +305,7 @@ export default function QuickPicks() {
     if (!missing.length) return;
     try {
       for (const pick of missing) {
-        await axios.post(`${API_BASE_URL}/api/inventory`, inventoryRecordFromQuickPick(pick), authHeaders());
+        await axios.post(`${API_BASE_URL}/api/inventory`, inventoryRecordFromQuickPick(pick), authConfig());
       }
       await loadInventory();
       setStatus({ message: 'Imported into inventory', tone: 'success' });
@@ -325,7 +323,7 @@ export default function QuickPicks() {
     const name = pickName(pick);
     if (!window.confirm(`Remove ${name} from quick pick?`)) return;
     try {
-      await axios.delete(`${API_BASE_URL}/api/quick-picks/${pick._id}`, authHeaders());
+      await axios.delete(`${API_BASE_URL}/api/quick-picks/${pick._id}`, authConfig());
       setPicks((current) => current.filter((item) => item._id !== pick._id));
       setStatus({ message: '', tone: 'success' });
     } catch (err) {
@@ -342,7 +340,7 @@ export default function QuickPicks() {
       await axios.put(
         `${API_BASE_URL}/api/quick-picks/order`,
         { ids: next.map((pick) => pick._id) },
-        authHeaders()
+        authConfig()
       );
     } catch (err) {
       setPicks(previous);
@@ -364,7 +362,7 @@ export default function QuickPicks() {
       const res = await axios.post(
         `${API_BASE_URL}/api/brinks-price-list/import`,
         { csv },
-        authHeaders()
+        authConfig()
       );
       const items = Array.isArray(res.data?.items) ? res.data.items : [];
       setBrinksItems(items);
@@ -388,7 +386,7 @@ export default function QuickPicks() {
   const deleteBrinksList = async () => {
     if (!window.confirm('Delete the entire Brinks price list?')) return;
     try {
-      await axios.delete(`${API_BASE_URL}/api/brinks-price-list`, authHeaders());
+      await axios.delete(`${API_BASE_URL}/api/brinks-price-list`, authConfig());
       setBrinksItems([]);
       setStatus({ message: 'Brinks price list deleted', tone: 'success' });
     } catch (err) {
@@ -405,7 +403,7 @@ export default function QuickPicks() {
       return;
     }
     try {
-      const res = await axios.post(`${API_BASE_URL}/api/quick-picks`, body, authHeaders());
+      const res = await axios.post(`${API_BASE_URL}/api/quick-picks`, body, authConfig());
       remember(res.data);
     } catch (err) {
       setStatus({ message: err.response?.data?.msg || 'Failed to save quick pick', tone: 'error' });

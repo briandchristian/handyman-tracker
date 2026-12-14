@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import axios from 'axios';
+import { authConfig } from '../services/apiClient';
 import { format } from 'date-fns';
 import API_BASE_URL from '../config/api';
 import QuickReorder from './QuickReorder';
@@ -35,7 +36,6 @@ export default function Suppliers() {
   const fetchSuppliers = async () => {
     try {
       setLoading(true);
-      const token = localStorage.getItem('token');
       const params = new URLSearchParams();
       if (searchTerm) params.append('search', searchTerm);
       if (categoryFilter) params.append('category', categoryFilter);
@@ -43,7 +43,7 @@ export default function Suppliers() {
 
       const res = await axios.get(
         `${API_BASE_URL}/api/suppliers?${params.toString()}`,
-        { headers: { Authorization: `Bearer ${token}` } }
+        authConfig()
       );
 
       setSuppliers(res.data.suppliers);
@@ -58,11 +58,10 @@ export default function Suppliers() {
 
   const toggleFavorite = async (supplierId) => {
     try {
-      const token = localStorage.getItem('token');
       await axios.put(
         `${API_BASE_URL}/api/suppliers/${supplierId}/favorite`,
         {},
-        { headers: { Authorization: `Bearer ${token}` } }
+        authConfig()
       );
       setSaveNotice('Supplier saved');
       fetchSuppliers();
@@ -74,10 +73,9 @@ export default function Suppliers() {
 
   const openSupplierDetail = async (supplierId) => {
     try {
-      const token = localStorage.getItem('token');
       const res = await axios.get(
         `${API_BASE_URL}/api/suppliers/${supplierId}`,
-        { headers: { Authorization: `Bearer ${token}` } }
+        authConfig()
       );
       setSelectedSupplier(res.data);
       setShowModal(true);
@@ -466,16 +464,11 @@ function SupplierModal({ supplier, onClose, onSaved }) {
 
   const handleSave = async () => {
     try {
-      const token = localStorage.getItem('token');
       if (supplier.isNew) {
-        await axios.post(`${API_BASE_URL}/api/suppliers`, formData, {
-          headers: { Authorization: `Bearer ${token}` }
-        });
+        await axios.post(`${API_BASE_URL}/api/suppliers`, formData, authConfig());
         onSaved?.('Supplier saved');
       } else {
-        await axios.put(`${API_BASE_URL}/api/suppliers/${supplier.supplier?._id || supplier._id}`, formData, {
-          headers: { Authorization: `Bearer ${token}` }
-        });
+        await axios.put(`${API_BASE_URL}/api/suppliers/${supplier.supplier?._id || supplier._id}`, formData, authConfig());
         onSaved?.('Supplier saved');
       }
       onClose();
@@ -783,7 +776,6 @@ function POCreationModal({ poData, suppliers, onClose, onSuccess }) {
     }
 
     try {
-      const token = localStorage.getItem('token');
       const subtotal = calculateSubtotal();
       const tax = subtotal * 0.08; // 8% tax, make configurable later
       const shipping = 0; // Add shipping logic later
@@ -808,9 +800,7 @@ function POCreationModal({ poData, suppliers, onClose, onSuccess }) {
         status: 'Draft'
       };
 
-      await axios.post(`${API_BASE_URL}/api/purchase-orders`, poPayload, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      await axios.post(`${API_BASE_URL}/api/purchase-orders`, poPayload, authConfig());
 
       onSuccess('Purchase order saved');
     } catch (err) {
@@ -1055,7 +1045,6 @@ function ManualPOCreationModal({ suppliers, onClose, onSuccess }) {
     }
 
     try {
-      const token = localStorage.getItem('token');
       const payload = {
         supplier: selectedSupplier,
         items: cleanItems.map((item) => ({
@@ -1071,9 +1060,7 @@ function ManualPOCreationModal({ suppliers, onClose, onSuccess }) {
         status: 'Draft'
       };
 
-      await axios.post(`${API_BASE_URL}/api/purchase-orders`, payload, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      await axios.post(`${API_BASE_URL}/api/purchase-orders`, payload, authConfig());
       onSuccess('Purchase order saved');
     } catch (err) {
       console.error('Error creating manual PO:', err);
@@ -1266,14 +1253,11 @@ function CatalogTab({ supplier, onUpdate }) {
     }
 
     try {
-      const token = localStorage.getItem('token');
       const updatedCatalog = [...catalogItems, { ...newItem, lastUpdated: new Date() }];
       
       await axios.put(`${API_BASE_URL}/api/suppliers/${supplier._id}`, {
         catalog: updatedCatalog
-      }, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      }, authConfig());
 
       setCatalogItems(updatedCatalog);
       setNewItem({ sku: '', description: '', unit: 'each', price: 0 });
@@ -1289,16 +1273,13 @@ function CatalogTab({ supplier, onUpdate }) {
     if (!confirm(`Delete "${itemToDelete.description}" from catalog?`)) return;
 
     try {
-      const token = localStorage.getItem('token');
       const updatedCatalog = catalogItems.filter(item => 
         !(item.sku === itemToDelete.sku && item.description === itemToDelete.description)
       );
       
       await axios.put(`${API_BASE_URL}/api/suppliers/${supplier._id}`, {
         catalog: updatedCatalog
-      }, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      }, authConfig());
 
       setCatalogItems(updatedCatalog);
       setNotice('Catalog item saved');
@@ -1334,7 +1315,6 @@ function CatalogTab({ supplier, onUpdate }) {
     }
 
     try {
-      const token = localStorage.getItem('token');
       const updatedCatalog = catalogItems.map((item, idx) =>
         idx === editingIndex
           ? { ...item, ...editItem, lastUpdated: new Date() }
@@ -1342,9 +1322,7 @@ function CatalogTab({ supplier, onUpdate }) {
       );
       await axios.put(`${API_BASE_URL}/api/suppliers/${supplier._id}`, {
         catalog: updatedCatalog
-      }, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      }, authConfig());
 
       setCatalogItems(updatedCatalog);
       cancelEditItem();
@@ -1391,14 +1369,11 @@ function CatalogTab({ supplier, onUpdate }) {
           return;
         }
 
-        const token = localStorage.getItem('token');
         const updatedCatalog = [...catalogItems, ...parsedItems];
         
         await axios.put(`${API_BASE_URL}/api/suppliers/${supplier._id}`, {
           catalog: updatedCatalog
-        }, {
-          headers: { Authorization: `Bearer ${token}` }
-        });
+        }, authConfig());
 
         setCatalogItems(updatedCatalog);
         setNotice(`Imported ${parsedItems.length} items`);

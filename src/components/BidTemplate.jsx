@@ -6,14 +6,12 @@
  */
 import { useEffect, useState } from 'react';
 import axios from 'axios';
+import { authConfig } from '../services/apiClient';
 import API_BASE_URL from '../config/api';
 import FormStatus from './FormStatus';
 import SectionToggle from './SectionToggle';
 import { BID_TEMPLATE_GROUPS, bidTemplateForm, normalizeBidTemplate } from '../utils/bidTemplate';
 
-const authHeaders = () => ({
-  headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
-});
 
 export default function BidTemplate() {
   const [form, setForm] = useState(null);
@@ -26,7 +24,7 @@ export default function BidTemplate() {
     let cancelled = false;
     (async () => {
       try {
-        const res = await axios.get(`${API_BASE_URL}/api/settings/bid-template`, authHeaders());
+        const res = await axios.get(`${API_BASE_URL}/api/settings/bid-template`, authConfig());
         if (cancelled) return;
         setForm(bidTemplateForm(res.data?.template));
       } catch (err) {
@@ -52,7 +50,7 @@ export default function BidTemplate() {
       const res = await axios.put(
         `${API_BASE_URL}/api/settings/bid-template`,
         { template },
-        authHeaders(),
+        authConfig(),
       );
       setForm(bidTemplateForm(res.data?.template || template));
       setStatus({ message: res.data?.msg || 'Bid template saved.', tone: 'success' });

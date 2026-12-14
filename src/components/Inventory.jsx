@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import axios from 'axios';
+import { authConfig } from '../services/apiClient';
 import { format } from 'date-fns';
 import API_BASE_URL from '../config/api';
 import { INVENTORY_CATEGORIES } from '../constants/inventoryCategories';
@@ -76,10 +77,7 @@ export default function Inventory() {
 
   const fetchSuppliers = async () => {
     try {
-      const token = localStorage.getItem('token');
-      const res = await axios.get(`${API_BASE_URL}/api/suppliers`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      const res = await axios.get(`${API_BASE_URL}/api/suppliers`, authConfig());
       setSuppliers(res.data.suppliers || []);
     } catch (err) {
       console.error('Error fetching suppliers:', err);
@@ -88,10 +86,7 @@ export default function Inventory() {
 
   const fetchCustomers = async () => {
     try {
-      const token = localStorage.getItem('token');
-      const res = await axios.get(`${API_BASE_URL}/api/customers`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      const res = await axios.get(`${API_BASE_URL}/api/customers`, authConfig());
       setCustomers(Array.isArray(res.data) ? res.data : []);
     } catch (err) {
       console.error('Error fetching jobs for inventory adjust:', err);
@@ -101,10 +96,7 @@ export default function Inventory() {
   const fetchInventory = async () => {
     try {
       setLoading(true);
-      const token = localStorage.getItem('token');
-      const res = await axios.get(`${API_BASE_URL}/api/inventory`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      const res = await axios.get(`${API_BASE_URL}/api/inventory`, authConfig());
       setItems(res.data);
     } catch (err) {
       console.error('Error fetching inventory:', err);
@@ -201,9 +193,7 @@ export default function Inventory() {
     const stockNote = stock > 0 ? ` ${stock} ${unit} will leave the shelf.` : '';
     if (!window.confirm(`Delete ${item.name}?${stockNote}`)) return;
     try {
-      await axios.delete(`${API_BASE_URL}/api/inventory/${item._id}`, {
-        headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
-      });
+      await axios.delete(`${API_BASE_URL}/api/inventory/${item._id}`, authConfig());
       if (activityItem?._id === item._id) {
         setActivityItem(null);
         setActivity(null);
@@ -218,9 +208,7 @@ export default function Inventory() {
     setActivityItem(item);
     setActivity(null);
     try {
-      const res = await axios.get(`${API_BASE_URL}/api/inventory/${item._id}/movements`, {
-        headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
-      });
+      const res = await axios.get(`${API_BASE_URL}/api/inventory/${item._id}/movements`, authConfig());
       setActivity(inventoryActivity(res.data));
     } catch (err) {
       setActivity({ purchased: 0, used: 0, rows: [], error: err.response?.data?.msg || 'Could not load stock activity' });
@@ -901,11 +889,10 @@ function ItemModal({ item, items = [], suppliers, categories, onClose, onSave })
     );
     if (!confirmed) return;
     try {
-      const token = localStorage.getItem('token');
       await axios.post(
         `${API_BASE_URL}/api/inventory/merge`,
         { keeperId: item._id, removeId: other._id },
-        { headers: { Authorization: `Bearer ${token}` } }
+        authConfig()
       );
       onSave('Items merged');
     } catch (err) {
@@ -921,7 +908,6 @@ function ItemModal({ item, items = [], suppliers, categories, onClose, onSave })
     }
 
     try {
-      const token = localStorage.getItem('token');
       const lastPrice = Math.max(0, parseFloat(String(unitPriceText).replace(/,/g, '')) || 0);
       const payload = {
         ...formData,
@@ -929,14 +915,10 @@ function ItemModal({ item, items = [], suppliers, categories, onClose, onSave })
         ...(priceInfo?.adiQuote ? { adiQuote: priceInfo.adiQuote } : {}),
       };
       if (item.isNew) {
-        await axios.post(`${API_BASE_URL}/api/inventory`, payload, {
-          headers: { Authorization: `Bearer ${token}` }
-        });
+        await axios.post(`${API_BASE_URL}/api/inventory`, payload, authConfig());
         onSave('Inventory item saved');
       } else {
-        await axios.put(`${API_BASE_URL}/api/inventory/${item._id}`, payload, {
-          headers: { Authorization: `Bearer ${token}` }
-        });
+        await axios.put(`${API_BASE_URL}/api/inventory/${item._id}`, payload, authConfig());
         onSave('Inventory item saved');
       }
     } catch (err) {
@@ -984,7 +966,6 @@ function ItemModal({ item, items = [], suppliers, categories, onClose, onSave })
 
       if (item.isNew || !item._id) return;
 
-      const token = localStorage.getItem('token');
       await axios.put(
         `${API_BASE_URL}/api/inventory/${item._id}`,
         {
@@ -993,7 +974,7 @@ function ItemModal({ item, items = [], suppliers, categories, onClose, onSave })
           adiQuote: info.adiQuote,
           ...(priceChange ? { priceChange } : {}),
         },
-        { headers: { Authorization: `Bearer ${token}` } }
+        authConfig()
       );
     } catch (err) {
       console.error('Error updating supplier price:', err);
@@ -1007,7 +988,6 @@ function ItemModal({ item, items = [], suppliers, categories, onClose, onSave })
     setPriceHistory(nextHistory);
     if (item.isNew) return;
     try {
-      const token = localStorage.getItem('token');
       const lastPrice = Math.max(0, parseFloat(String(unitPriceText).replace(/,/g, '')) || trackedPrice || 0);
       await axios.put(
         `${API_BASE_URL}/api/inventory/${item._id}`,
@@ -1017,7 +997,7 @@ function ItemModal({ item, items = [], suppliers, categories, onClose, onSave })
           replacePriceHistory: true,
           priceHistory: nextHistory,
         },
-        { headers: { Authorization: `Bearer ${token}` } }
+        authConfig()
       );
     } catch (err) {
       console.error('Error deleting price history:', err);
@@ -1433,9 +1413,7 @@ function AddToJobModal({ item, customers = [], onClose, onSave }) {
         jobId,
         quantity: Number(quantity),
         price: price === '' ? 0 : Number(price),
-      }, {
-        headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
-      });
+      }, authConfig());
       const savedLines = Array.isArray(saved.data?.job?.chargeLines) ? saved.data.job.chargeLines : [];
       const addedLine = savedLines[savedLines.length - 1];
       await onSave({
@@ -1606,9 +1584,7 @@ function AddToBidModal({ item, customers = [], onClose, onSave }) {
         customerId,
         bidId,
         quantity: Number(quantity),
-      }, {
-        headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
-      });
+      }, authConfig());
       const savedLines = Array.isArray(saved.data?.bid?.lines) ? saved.data.bid.lines : [];
       const addedLine = savedLines[savedLines.length - 1];
       await onSave({
@@ -1783,10 +1759,7 @@ function StockAdjustModal({ item, customers = [], onClose, onSave }) {
     }
 
     try {
-      const token = localStorage.getItem('token');
-      await axios.post(`${API_BASE_URL}/api/inventory/${item._id}/stock`, payload, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      await axios.post(`${API_BASE_URL}/api/inventory/${item._id}/stock`, payload, authConfig());
 
       const actionLabel = adjustmentType === 'add'
         ? 'added'
