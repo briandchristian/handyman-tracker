@@ -27,6 +27,8 @@ import { bidPartLinkTone, inventoryPartKeySet } from '../utils/inventoryFromBid'
 import SectionToggle from './SectionToggle';
 import FormStatus from './FormStatus';
 import { clearSectionToggles } from '../constants/sectionToggles';
+import { entryCue, getLastIssuedQuoteFromNotes } from '../utils/projectWorksheet';
+import ProjectNotes from './ProjectNotes';
 import { fetchAdiPriceInventory } from '../services/adiSupplierApi';
 import {
   adiAccountFromSuppliers,
@@ -48,27 +50,6 @@ import {
   projectWorkflowTones,
 } from '../../server/lib/jobFields.js';
 
-function entryCue(typed, savedTone) {
-  const typedIn = typed === 0 || (typed !== '' && typed != null && String(typed).trim() !== '');
-  if (typedIn) return fieldToneClass('done');
-  if (savedTone === 'done') return '';
-  return fieldToneClass(savedTone);
-}
-
-function getLastIssuedQuoteFromNotes(notes = []) {
-  if (!Array.isArray(notes)) return null;
-  for (let i = notes.length - 1; i >= 0; i -= 1) {
-    const note = notes[i];
-    const text = typeof note === 'string' ? note : note?.text;
-    if (!text) continue;
-    const match = String(text).match(/Last quote number issued:\s*(\d+)/i);
-    if (match) {
-      const parsed = parseInt(match[1], 10);
-      if (!Number.isNaN(parsed)) return parsed;
-    }
-  }
-  return null;
-}
 
 export default function ProjectDetails() {
   const { customerId, projectId } = useParams();
@@ -2536,83 +2517,19 @@ export default function ProjectDetails() {
       </SectionToggle>
       </SectionToggle>
 
-      <SectionToggle title="Notes" className="mt-6">
-        {project.notes && project.notes.length > 0 ? (
-          <ul className="space-y-2 mb-4">
-            {project.notes.map((note, i) => (
-              <li key={note._id ? String(note._id) : `note-${i}`} className="text-black border-l-4 border-blue-400 pl-3 py-1">
-                {editingNoteId === String(note._id) ? (
-                  <div className="space-y-2">
-                    <textarea
-                      aria-label="Edit note text"
-                      rows={3}
-                      value={editNoteText}
-                      onChange={(e) => setEditNoteText(e.target.value)}
-                      className="w-full p-2 border border-gray-300 rounded bg-gray-100 text-black"
-                    />
-                    <div className="flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        onClick={() => saveEditedNote(String(note._id))}
-                        className="bg-blue-500 text-white px-3 py-1 rounded hover:bg-blue-600"
-                      >
-                        Save Note
-                      </button>
-                      <button
-                        type="button"
-                        onClick={cancelEditNote}
-                        className="bg-gray-200 text-black px-3 py-1 rounded hover:bg-gray-300"
-                      >
-                        Cancel Edit
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <>
-                    <p className="whitespace-pre-wrap">{note.text}</p>
-                    <div className="flex flex-wrap gap-2 mt-2">
-                      <button
-                        type="button"
-                        onClick={() => startEditNote(note)}
-                        className="bg-yellow-500 text-white px-3 py-1 rounded hover:bg-yellow-600 text-sm"
-                      >
-                        Edit Note
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => deleteNote(String(note._id))}
-                        className="bg-red-500 text-white px-3 py-1 rounded hover:bg-red-600 text-sm"
-                      >
-                        Delete Note
-                      </button>
-                    </div>
-                    {note.addedAt && (
-                      <p className="text-sm text-gray-500 mt-1">{format(new Date(note.addedAt), 'PPp')}</p>
-                    )}
-                  </>
-                )}
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="text-gray-600 mb-4">No notes yet.</p>
-        )}
-        <div className="flex gap-2 flex-wrap">
-          <textarea
-            placeholder="Add a note..."
-            value={newNote}
-            onChange={e => setNewNote(e.target.value)}
-            rows={2}
-            className="p-2 border border-gray-300 rounded bg-gray-100 text-black flex-1 min-w-[200px]"
-          />
-          <button
-            onClick={addNote}
-            className="bg-blue-500 text-white px-4 py-2 rounded hover:bg-blue-600 font-medium self-end"
-          >
-            Add Note
-          </button>
-        </div>
-      </SectionToggle>
+      <ProjectNotes
+        notes={project.notes}
+        editingNoteId={editingNoteId}
+        editNoteText={editNoteText}
+        onEditNoteText={setEditNoteText}
+        onSaveNote={saveEditedNote}
+        onCancelEdit={cancelEditNote}
+        onStartEdit={startEditNote}
+        onDeleteNote={deleteNote}
+        newNote={newNote}
+        onNewNote={setNewNote}
+        onAddNote={addNote}
+      />
       
       <button onClick={deleteProject} className="mt-6 bg-red-500 text-white p-2 rounded">Delete Project</button>
     </div>

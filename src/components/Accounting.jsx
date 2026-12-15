@@ -16,7 +16,7 @@ import { LABOR_WORK_TYPES, INDIRECT_LABOR_WORK_TYPES } from '../constants/laborW
 import { PROJECT_WORK_TYPES, jobMatchesWorkTypeFilter, projectWorkTypeLabel } from '../constants/projectWorkTypes';
 import { brinksDepositVariance } from '../../server/lib/brinksReceipts.js';
 import { asCalendarDay, currentMonthRange, rangeFromSearch } from '../../server/lib/dateRange.js';
-import { formatStatementDay, formatStatementRange } from '../../server/lib/checkingImport.js';
+import { formatStatementRange } from '../../server/lib/checkingImport.js';
 import { buildPeriodLedgerRows, filterPeriodLedgerRows } from '../utils/periodLedger';
 import { formatCustomerLabel, formatJobLabel } from '../constants/jobIdentity';
 import {
@@ -27,55 +27,17 @@ import {
 import { AlignedFormGrid, AlignedFormField } from './common/AlignedFormGrid';
 import SectionToggle from './SectionToggle';
 import FormStatus from './FormStatus';
+import {
+  amountFieldClass,
+  asList,
+  bankMoney,
+  money,
+  rateLabel,
+  statementBook,
+  statementHistoryLabel,
+} from '../utils/accountingDisplay';
 import TennesseeSalesTax from './TennesseeSalesTax';
 
-function amountFieldClass(job, field, amount) {
-  const missing = Array.isArray(job?.missingFields) && job.missingFields.includes(field);
-  if (missing) return 'bg-red-100';
-  if (Number(amount) > 0) return 'bg-emerald-200';
-  if (!job?.profitComplete) return 'bg-yellow-100';
-  return '';
-}
-
-const money = (value) =>
-  `$${(Number(value) || 0).toLocaleString('en-US', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })}`;
-
-const bankMoney = (value) => {
-  const amount = Number(value) || 0;
-  const body = Math.abs(amount).toLocaleString('en-US', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  });
-  return amount < 0 ? `-$${body}` : `$${body}`;
-};
-
-const rateLabel = (value) => {
-  if (value == null || Number.isNaN(Number(value))) return '—';
-  return money(value);
-};
-
-
-function asList(data) {
-  return Array.isArray(data) ? data : [];
-}
-
-function statementBook(data) {
-  if (!data || typeof data !== 'object' || Array.isArray(data)) {
-    return { current: null, history: [] };
-  }
-  const current = data.current?.from && data.current?.to ? data.current : null;
-  const history = Array.isArray(data.history) ? data.history : [];
-  return { current, history };
-}
-
-function statementHistoryLabel(item) {
-  const range = formatStatementRange(item);
-  const imported = formatStatementDay(asCalendarDay(item?.enteredAt));
-  return imported ? `${range}, imported ${imported}` : range;
-}
 
 export default function Accounting() {
   const [searchParams, setSearchParams] = useSearchParams();
