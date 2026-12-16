@@ -126,7 +126,13 @@ export function registerCustomerWorkRoutes(app, {
         reason: checked.value.name,
         userId: req.user.id,
       });
-      job.set({ ...checked.value, chargeLines, parts: [], jobNumber: assigned.value });
+      job.set({
+        ...checked.value,
+        chargeLines,
+        parts: [],
+        jobNumber: assigned.value,
+        purchaseOrders: job.purchaseOrders || [],
+      });
       if (Object.prototype.hasOwnProperty.call(checked.value, 'notes')) job.markModified('notes');
       await customer.save();
       if (onServiceJobSaved) await onServiceJobSaved(customer, job);

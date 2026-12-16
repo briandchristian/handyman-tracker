@@ -154,6 +154,10 @@ const customerSchema = new mongoose.Schema({
     variance: { type: Number, default: null },
     planId: { type: String, default: '' },
     bidId: { type: String, default: '' },
+    purchaseOrders: [{
+      purchaseOrderId: { type: mongoose.Schema.Types.ObjectId, ref: 'PurchaseOrder' },
+      poNumber: { type: String, default: '' },
+    }],
     archivedAt: Date,
     createdAt: { type: Date, default: Date.now },
   }],
@@ -320,6 +324,8 @@ export const Supplier = mongoose.model('Supplier', supplierSchema);
 const purchaseOrderSchema = new mongoose.Schema({
   poNumber: { type: String, unique: true, required: true },
   supplier: { type: mongoose.Schema.Types.ObjectId, ref: 'Supplier', required: true },
+  customerId: { type: mongoose.Schema.Types.ObjectId, ref: 'Customer' },
+  serviceJobId: { type: mongoose.Schema.Types.ObjectId },
   status: { 
     type: String, 
     enum: ['Draft', 'Sent', 'Confirmed', 'Received', 'Paid', 'Cancelled'], 

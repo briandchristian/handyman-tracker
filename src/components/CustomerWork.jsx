@@ -5,7 +5,8 @@
  * A bid that a job already carries is shown in green with the job number.
  * That job reports the bid's quoted amount.
  * Notes on a job are a list, separate from the job form, so saving the job leaves them in place.
- * Create PO copies the job lines onto a draft purchase order. Cost is the supplier price.
+ * Create PO copies the job lines onto a draft purchase order and keeps that order on the job.
+ * Cost is the supplier price. The link stays after sign-out.
  * Generate bid prints the shared bid document from these lines and the quoted amount.
  * Quick pick stores a line's description, SKU, price, and paid amount for the next job.
  * On a job, that list stays closed until Quick picks is opened.
@@ -136,6 +137,32 @@ import {
   withFieldTone,
 } from '../utils/customerWorkForm';
 import { JobField, JobMoneyPanel, JobSection, MoneyFigure } from './CustomerWorkMoney';
+
+function purchaseOrdersForJob(job, poResult) {
+  const saved = (Array.isArray(job?.purchaseOrders) ? job.purchaseOrders : [])
+    .filter((entry) => entry?.poNumber);
+  const justCreated = poResult
+    && String(poResult.jobId) === String(job?._id)
+    && poResult.poNumber
+    && !saved.some((entry) => entry.poNumber === poResult.poNumber);
+  if (!justCreated) return saved;
+  return [...saved, { poNumber: poResult.poNumber, purchaseOrderId: poResult.purchaseOrderId }];
+}
+
+function JobPurchaseOrders({ orders }) {
+  if (!orders?.length) return null;
+  return (
+    <p className="text-sm text-emerald-800 mt-2">
+      Purchase order{' '}
+      {orders.map((entry, index) => (
+        <span key={entry.purchaseOrderId || entry.poNumber}>
+          {index > 0 ? ', ' : null}
+          <Link to="/purchase-orders" className="underline font-medium">{entry.poNumber}</Link>
+        </span>
+      ))}
+    </p>
+  );
+}
 
 export default function CustomerWork({ customer, onSaved, jobPage = null, initialSaveNotice = '' }) {
   const { pathname } = useLocation();
@@ -770,6 +797,8 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
       supplierId: poSupplier,
       jobLabel: formatJobLabel(job),
       customerName: customer.name,
+      customerId: customer._id,
+      serviceJobId: job._id,
     });
     if (!draft.items.length) {
       setPoError('Add a line with a quantity before creating a purchase order');
@@ -779,8 +808,13 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
     setPoError('');
     try {
       const res = await axios.post(`${API_BASE_URL}/api/purchase-orders`, draft, auth);
-      setPoResult({ jobId: job._id, poNumber: res.data?.poNumber || 'Purchase order' });
+      setPoResult({
+        jobId: job._id,
+        poNumber: res.data?.poNumber || 'Purchase order',
+        purchaseOrderId: res.data?._id,
+      });
       setPoJobId(null);
+      if (onSaved) await onSaved();
     } catch (err) {
       setPoError(err.response?.data?.msg || 'Failed to create purchase order');
     } finally {
@@ -1083,12 +1117,7 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
                       </div>
                     </div>
                   ) : null}
-                  {poResult?.jobId === job._id ? (
-                    <p className="text-sm text-emerald-800 mt-2">
-                      Draft{' '}
-                      <Link to="/purchase-orders" className="underline font-medium">{poResult.poNumber}</Link>
-                    </p>
-                  ) : null}
+                  <JobPurchaseOrders orders={purchaseOrdersForJob(job, poResult)} />
                   <div className="mt-3 border-t border-slate-200 pt-3">
                     <h4 className="font-medium mb-2">Notes</h4>
                     {noteNotice?.jobId === job._id ? <FormStatus message={noteNotice.message} tone="success" /> : null}
@@ -1164,9 +1193,12 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
       {jobPage ? (
         <form id="job-ticket-form" aria-label="Job ticket" onSubmit={saveJob} className="card-surface space-y-6 p-4 text-slate-900 md:p-6">
           {editingJobId ? (
-            <p className="text-sm font-semibold uppercase tracking-wide text-emerald-700">
-              {jobs.find((job) => job._id === editingJobId)?.jobNumber}
-            </p>
+            <div>
+              <p className="text-sm font-semibold uppercase tracking-wide text-emerald-700">
+                {jobs.find((job) => job._id === editingJobId)?.jobNumber}
+              </p>
+              <JobPurchaseOrders orders={purchaseOrdersForJob(jobs.find((job) => String(job._id) === String(editingJobId)), poResult)} />
+            </div>
           ) : null}
           {jobError ? <p role="alert" className="text-red-700">{jobError}</p> : null}
           <JobMoneyPanel

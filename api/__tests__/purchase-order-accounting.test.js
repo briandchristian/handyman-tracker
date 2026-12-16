@@ -237,4 +237,65 @@ describe('purchase order activity', () => {
       `pouser paid purchase order ${created.body.poNumber}`,
     ]));
   });
+
+  test('keeps a purchase order on the job that created it', async () => {
+    const { supplier } = await seedSupplierAndItem();
+    const Customer = mongoose.model('Customer');
+    const customer = await Customer.create({
+      name: 'Oak Street',
+      accountNumber: 'A-1044',
+      serviceJobs: [{
+        name: 'Replace keypad',
+        jobNumber: 'A-1044-J0001',
+        status: 'scheduled',
+        workType: 'service',
+        chargeLines: [{ description: 'Switch', quantity: 1, price: 10, paid: 4 }],
+      }],
+    });
+    const jobId = customer.serviceJobs[0]._id;
+
+    const created = await request(app)
+      .post('/api/purchase-orders')
+      .set(auth())
+      .send({
+        supplier: supplier._id,
+        customerId: String(customer._id),
+        serviceJobId: String(jobId),
+        status: 'Draft',
+        items: [{
+          sku: 'SW-1',
+          description: 'Switch',
+          quantity: 1,
+          unit: 'each',
+          unitPrice: 4,
+          total: 4,
+        }],
+        subtotal: 4,
+        tax: 0,
+        shipping: 0,
+        total: 4,
+        notes: 'From job A-1044-J0001',
+      });
+
+    expect(created.status).toBe(201);
+    const saved = await Customer.findById(customer._id);
+    expect(saved.serviceJobs[0].purchaseOrders).toHaveLength(1);
+    expect(saved.serviceJobs[0].purchaseOrders[0].poNumber).toBe(created.body.poNumber);
+    expect(String(saved.serviceJobs[0].purchaseOrders[0].purchaseOrderId)).toBe(String(created.body._id));
+
+    const updated = await request(app)
+      .put(`/api/customers/${customer._id}/service-jobs/${jobId}`)
+      .set(auth())
+      .send({
+        name: 'Replace keypad',
+        workType: 'service',
+        status: 'scheduled',
+        chargeLines: [{ description: 'Switch', quantity: 1, price: 10, paid: 4 }],
+      });
+    expect(updated.status).toBe(200);
+
+    const afterSave = await Customer.findById(customer._id);
+    expect(afterSave.serviceJobs[0].purchaseOrders).toHaveLength(1);
+    expect(afterSave.serviceJobs[0].purchaseOrders[0].poNumber).toBe(created.body.poNumber);
+  });
 });

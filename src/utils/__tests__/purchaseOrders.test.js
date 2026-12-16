@@ -91,4 +91,18 @@ describe('purchase order from a job', () => {
       { sku: 'DC-1', description: 'Contact', quantity: 3, unit: 'each', unitPrice: 13.92, total: 41.76 },
     ]);
   });
+
+  test('names the customer and job so the order can be kept on that job', () => {
+    const draft = purchaseOrderDraftFromJob({
+      _id: 'job1',
+      chargeLines: [{ description: 'Switch', quantity: 1, paid: 10 }],
+    }, {
+      supplierId: 's1',
+      customerId: 'cust1',
+      serviceJobId: 'job1',
+    });
+
+    expect(draft.customerId).toBe('cust1');
+    expect(draft.serviceJobId).toBe('job1');
+  });
 });

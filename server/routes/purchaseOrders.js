@@ -16,6 +16,20 @@ import { recordActivity } from '../middleware/activity.js';
 import { asyncHandler } from '../middleware/asyncHandler.js';
 import { applyAndRecordStockMovement } from '../lib/inventoryMutations.js';
 
+async function rememberPurchaseOrderOnJob(po) {
+  if (!po?.customerId || !po?.serviceJobId) return;
+  const customer = await Customer.findById(po.customerId);
+  if (!customer) return;
+  const job = customer.serviceJobs.id(po.serviceJobId);
+  if (!job) return;
+  const already = (job.purchaseOrders || []).some(
+    (entry) => String(entry.purchaseOrderId) === String(po._id),
+  );
+  if (already) return;
+  job.purchaseOrders.push({ purchaseOrderId: po._id, poNumber: po.poNumber });
+  await customer.save();
+}
+
 export function registerPurchaseOrderRoutes(app) {
   // ===== PURCHASE ORDER ROUTES =====
 
@@ -62,6 +76,7 @@ export function registerPurchaseOrderRoutes(app) {
         createdBy: req.user.id
       });
       await po.save();
+      await rememberPurchaseOrderOnJob(po);
 
       // Update supplier's last order date and total spent
       await Supplier.findByIdAndUpdate(po.supplier, {
