@@ -4,6 +4,7 @@
  */
 import { useState } from 'react';
 import axios from 'axios';
+import { authConfig } from '../services/apiClient';
 import API_BASE_URL from '../config/api';
 import { AlignedFormGrid, AlignedFormField } from './common/AlignedFormGrid';
 import SectionToggle from './SectionToggle';
@@ -26,7 +27,7 @@ export default function CustomerPeople({ customer, onSaved }) {
   const [editingId, setEditingId] = useState(null);
   const [error, setError] = useState('');
   const [saveNotice, setSaveNotice] = useState('');
-  const auth = { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } };
+  const auth = authConfig();
 
   const editPerson = (person) => {
     setEditingId(person._id);

@@ -7,14 +7,13 @@
 
 import { useEffect, useState } from 'react';
 import axios from 'axios';
+import { authConfig } from '../services/apiClient';
 import { Link } from 'react-router-dom';
 import { format } from 'date-fns';
 import API_BASE_URL from '../config/api';
 import SectionToggle from './SectionToggle';
 import FormStatus from './FormStatus';
 
-const token = () => localStorage.getItem('token');
-const auth = () => ({ headers: { Authorization: `Bearer ${token()}` } });
 
 export default function InstallationHistory() {
   const [entries, setEntries] = useState([]);
@@ -30,7 +29,7 @@ export default function InstallationHistory() {
 
   const fetchCustomers = async () => {
     try {
-      const res = await axios.get(`${API_BASE_URL}/api/customers`, auth());
+      const res = await axios.get(`${API_BASE_URL}/api/customers`, authConfig());
       setCustomers(res.data);
     } catch (err) {
       console.error(err);
@@ -43,7 +42,7 @@ export default function InstallationHistory() {
       const url = customerFilter
         ? `${API_BASE_URL}/api/installation-history?customerId=${customerFilter}`
         : `${API_BASE_URL}/api/installation-history`;
-      const res = await axios.get(url, auth());
+      const res = await axios.get(url, authConfig());
       setEntries(res.data);
     } catch (err) {
       console.error(err);
@@ -55,7 +54,7 @@ export default function InstallationHistory() {
 
   const fetchActivity = async () => {
     try {
-      const res = await axios.get(`${API_BASE_URL}/api/activity`, auth());
+      const res = await axios.get(`${API_BASE_URL}/api/activity`, authConfig());
       setActivity(Array.isArray(res.data) ? res.data : []);
     } catch (err) {
       console.error(err);
@@ -100,7 +99,7 @@ export default function InstallationHistory() {
     try {
       const payload = { summary: editForm.summary, details: editForm.details };
       if (editForm.completedAt) payload.completedAt = new Date(editForm.completedAt).toISOString();
-      await axios.put(`${API_BASE_URL}/api/installation-history/${editing._id}`, payload, auth());
+      await axios.put(`${API_BASE_URL}/api/installation-history/${editing._id}`, payload, authConfig());
       setSaveNotice('History saved');
       setEditing(null);
       fetchHistory();
@@ -116,7 +115,7 @@ export default function InstallationHistory() {
       const url = ids && ids.length > 0
         ? `${API_BASE_URL}/api/installation-history/export?ids=${ids.join(',')}`
         : `${API_BASE_URL}/api/installation-history/export`;
-      const res = await axios.get(url, { ...auth(), responseType: 'blob' });
+      const res = await axios.get(url, authConfig({ responseType: 'blob' }));
       const blob = new Blob([res.data], { type: 'text/csv' });
       const link = document.createElement('a');
       link.href = window.URL.createObjectURL(blob);

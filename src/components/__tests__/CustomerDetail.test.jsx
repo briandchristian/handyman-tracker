@@ -328,11 +328,30 @@ describe('CustomerDetail', () => {
             total: 180,
           })],
           notes: expect.stringContaining('J-2001'),
+          customerId: 'c1',
+          serviceJobId: 'j1',
         }),
         expect.any(Object)
       );
     });
     expect(await within(job).findByRole('link', { name: 'PO-2026-0004' })).toHaveAttribute('href', '/purchase-orders');
+  });
+
+  test('shows a purchase order that was already saved on the job', async () => {
+    axios.get.mockResolvedValue({
+      data: {
+        ...customer,
+        serviceJobs: [{
+          ...customer.serviceJobs[0],
+          chargeLines: [{ description: 'Switch', sku: 'SW-1', quantity: 1, price: 500, paid: 180 }],
+          purchaseOrders: [{ purchaseOrderId: 'po1', poNumber: 'PO-2026-0004' }],
+        }],
+      },
+    });
+    await renderPage();
+
+    const job = screen.getByTestId('job-ticket-j1');
+    expect(within(job).getByRole('link', { name: 'PO-2026-0004' })).toHaveAttribute('href', '/purchase-orders');
   });
 
   test('creates one purchase order when the button is clicked twice', async () => {

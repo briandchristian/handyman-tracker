@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { authConfig } from './apiClient';
 import API_BASE_URL from '../config/api';
 
 /**
@@ -15,7 +16,7 @@ const getAuthHeaders = (tokenOverride) => {
   }
 
   return {
-    Authorization: `Bearer ${token}`,
+    ...authConfig({}, token).headers,
     'Content-Type': 'application/json',
   };
 };

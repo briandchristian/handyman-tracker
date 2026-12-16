@@ -5,7 +5,8 @@
  * A bid that a job already carries is shown in green with the job number.
  * That job reports the bid's quoted amount.
  * Notes on a job are a list, separate from the job form, so saving the job leaves them in place.
- * Create PO copies the job lines onto a draft purchase order. Cost is the supplier price.
+ * Create PO copies the job lines onto a draft purchase order and keeps that order on the job.
+ * Cost is the supplier price. The link stays after sign-out.
  * Generate bid prints the shared bid document from these lines and the quoted amount.
  * Quick pick stores a line's description, SKU, price, and paid amount for the next job.
  * On a job, that list stays closed until Quick picks is opened.
@@ -54,6 +55,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { JOB_LABOR_WORK_TYPES, LABOR_WORK_TYPES } from '../constants/laborWorkTypes';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import axios from 'axios';
+import { authConfig } from '../services/apiClient';
 import API_BASE_URL from '../config/api';
 import { PROJECT_WORK_TYPES, DEFAULT_PROJECT_WORK_TYPE } from '../constants/projectWorkTypes';
 import { forwardChoices } from '../../server/lib/jobStatus.js';
@@ -87,7 +89,6 @@ import {
   normalizeServiceJobNotes,
   planRollup,
   serviceJobMatchesStatus,
-  suggestedQuotedAmount,
 } from '../constants/customerWork';
 import { formatJobLabel } from '../constants/jobIdentity';
 import { purchaseOrderDraftFromJob } from '../utils/purchaseOrders';
@@ -95,12 +96,11 @@ import {
   clearJobDraft,
   jobDraftKey,
   jobPagePath,
-  loadJobDraft,
   readJobDrafts,
   saveJobDraft,
 } from '../utils/jobDraft';
 import { applyQuickPick, applyQuickPickToBid, compareQuickPicks, inventoryAddForPick, moveQuickPick, normalizeQuickPick, orderQuickPicks, quickPickAvailability, quickPickLabel, quickPickStock, quickPickUsage } from '../utils/quickPicks';
-import { priceFromCostAndMarkup, priceFromPaid } from '../utils/linePrice';
+import { priceFromPaid } from '../utils/linePrice';
 import QuickPickList, { QuickPickName } from './QuickPickList';
 import {
   bidLineAmount,
@@ -115,347 +115,52 @@ import { AlignedFormGrid, AlignedFormField } from './common/AlignedFormGrid';
 import SectionToggle from './SectionToggle';
 import FormStatus from './FormStatus';
 
-const money = (value) =>
-  `$${(Number(value) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+import {
+  bidFormWithLines,
+  bidFormWithQuote,
+  bidFromRecord,
+  compactFieldClass,
+  cuedCompact,
+  editableLineIndexes,
+  editorForPage,
+  emptyBid,
+  emptyBidLine,
+  emptyJob,
+  emptyLine,
+  fieldClass,
+  jobMoneyFromRecord,
+  lineSummary,
+  lineTitle,
+  money,
+  priceBidLine,
+  signedMoney,
+  withFieldTone,
+} from '../utils/customerWorkForm';
+import { JobField, JobMoneyPanel, JobSection, MoneyFigure } from './CustomerWorkMoney';
 
-const signedMoney = (value) => {
-  const amount = Number(value) || 0;
-  if (amount < 0) return `-${money(Math.abs(amount))}`;
-  return money(amount);
-};
-
-function lineHasData(line) {
-  return [line?.description, line?.sku, line?.quantity, line?.price, line?.paid]
-    .some((value) => String(value ?? '').trim() !== '');
+function purchaseOrdersForJob(job, poResult) {
+  const saved = (Array.isArray(job?.purchaseOrders) ? job.purchaseOrders : [])
+    .filter((entry) => entry?.poNumber);
+  const justCreated = poResult
+    && String(poResult.jobId) === String(job?._id)
+    && poResult.poNumber
+    && !saved.some((entry) => entry.poNumber === poResult.poNumber);
+  if (!justCreated) return saved;
+  return [...saved, { poNumber: poResult.poNumber, purchaseOrderId: poResult.purchaseOrderId }];
 }
 
-function editableLineIndexes(lines) {
-  const open = new Set();
-  (Array.isArray(lines) ? lines : []).forEach((line, index) => {
-    if (!lineHasData(line)) open.add(index);
-  });
-  return open;
-}
-
-function lineTitle(line) {
-  const description = String(line?.description || '').trim();
-  if (description) return description;
-  const sku = String(line?.sku || '').trim();
-  if (sku) return sku;
-  return 'Line';
-}
-
-function lineSummary(line) {
-  const parts = [];
-  const sku = String(line?.sku || '').trim();
-  const description = String(line?.description || '').trim();
-  if (sku && sku !== description) parts.push(sku);
-  if (String(line?.quantity ?? '').trim() !== '') parts.push(`Qty ${line.quantity}`);
-  if (String(line?.price ?? '').trim() !== '') parts.push(money(line.price));
-  if (String(line?.paid ?? '').trim() !== '') parts.push(`paid ${money(line.paid)}`);
-  return parts.join(' · ');
-}
-
-const toDateInput = (value) => {
-  if (!value) return '';
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return String(value).slice(0, 10);
-  return date.toISOString().slice(0, 10);
-};
-
-const emptyLine = () => ({
-  description: '',
-  sku: '',
-  lineId: '',
-  quantity: '',
-  price: '',
-  paid: '',
-  taxable: true,
-  inventoryDisposition: '',
-  supplierId: '',
-  inventoryItemId: '',
-});
-const emptyBidLine = () => ({ description: '', sku: '', lineId: '', quantity: '', paid: '', estimate: '' });
-
-function emptyJob(customer) {
-  const site = siteForNewJob(customer, customer?.serviceJobs || []);
-  return {
-    name: '',
-    siteName: site.siteName,
-    siteAddress: site.siteAddress,
-    siteCity: site.siteCity,
-    workType: DEFAULT_PROJECT_WORK_TYPE,
-    status: DEFAULT_SERVICE_JOB_STATUS,
-    scheduledDate: '',
-    completedDate: '',
-    hoursWorked: '',
-    hourlyRate: '',
-    travelPay: '',
-    paidAmount: '',
-    paidDate: '',
-    taxRate: '',
-    bidId: '',
-    chargeLines: [emptyLine()],
-  };
-}
-
-function formLine(line, price) {
-  const disposition = line.inventoryDisposition === 'stock' || line.inventoryDisposition === 'used' || line.inventoryDisposition === 'draw'
-    ? line.inventoryDisposition
-    : (line.inventoryItemId ? 'used' : '');
-  const supplierId = line.supplierId?._id || line.supplierId || '';
-  const inventoryItemId = line.inventoryItemId?._id || line.inventoryItemId || '';
-  return {
-    description: line.description || '',
-    sku: line.sku || '',
-    lineId: line._id ? String(line._id) : (line.lineId ? String(line.lineId) : ''),
-    quantity: line.quantity ?? '',
-    price: price ?? '',
-    paid: line.paid ?? '',
-    taxable: line.taxable !== false,
-    inventoryDisposition: disposition,
-    supplierId: supplierId ? String(supplierId) : '',
-    inventoryItemId: inventoryItemId ? String(inventoryItemId) : '',
-  };
-}
-
-function linesFromJob(job) {
-  const charges = (Array.isArray(job.chargeLines) ? job.chargeLines : [])
-    .map((line) => formLine(line, line.price ?? ''));
-  const legacy = (Array.isArray(job.parts) ? job.parts : [])
-    .map((line) => formLine(line, line.sold ?? ''));
-  const lines = [...charges, ...legacy];
-  return lines.length ? lines : [emptyLine()];
-}
-
-function editorForPage(customer, jobPage) {
-  const jobId = jobPage?.jobId || 'new';
-  const record = jobId === 'new'
-    ? null
-    : (customer.serviceJobs || []).find((job) => String(job._id) === String(jobId)) || null;
-  const serverForm = record ? jobFromRecord(record) : emptyJob(customer);
-  const draft = loadJobDraft(customer._id, jobId);
-  const form = draft?.form || serverForm;
-  return {
-    form,
-    openLines: draft?.openLines
-      ? new Set(draft.openLines)
-      : editableLineIndexes(form.chargeLines),
-    editingJobId: jobId === 'new' ? null : (record?._id || jobId),
-    baseline: JSON.stringify(serverForm),
-  };
-}
-
-function jobFromRecord(job) {
-  return {
-    name: job.name || '',
-    siteName: job.siteName || '',
-    siteAddress: job.siteAddress || '',
-    siteCity: job.siteCity || '',
-    workType: job.workType || DEFAULT_PROJECT_WORK_TYPE,
-    status: job.status || DEFAULT_SERVICE_JOB_STATUS,
-    scheduledDate: toDateInput(job.scheduledDate),
-    completedDate: toDateInput(job.completedDate),
-    hoursWorked: job.hoursWorked ?? '',
-    hourlyRate: job.hourlyRate ?? '',
-    travelPay: job.travelPay ?? '',
-    paidAmount: job.paidAmount ?? '',
-    paidDate: toDateInput(job.paidDate),
-    taxRate: job.taxRate ?? '',
-    bidId: job.bidId || '',
-    chargeLines: linesFromJob(job),
-  };
-}
-
-const emptyBid = () => ({
-  name: '',
-  description: '',
-  status: DEFAULT_BID_STATUS,
-  quotedAmount: 0,
-  quotedEdited: false,
-  estimatedHours: '',
-  hourlyRate: '',
-  markupPercent: 30,
-  notes: '',
-  lines: [emptyBidLine()],
-});
-
-function priceBidLine(line, markupPercent) {
-  const price = priceFromCostAndMarkup(line?.paid, markupPercent);
-  if (price == null) return line;
-  return { ...line, estimate: price };
-}
-
-function bidSuggestedQuote(form) {
-  return suggestedQuotedAmount({
-    lines: form.lines,
-    estimatedHours: form.estimatedHours,
-    hourlyRate: form.hourlyRate,
-  });
-}
-
-function bidFormWithQuote(prev, patch) {
-  const next = { ...prev, ...patch };
-  if (prev.quotedEdited || patch.quotedEdited) return next;
-  return { ...next, quotedAmount: bidSuggestedQuote(next) };
-}
-
-function bidFormWithLines(prev, lines) {
-  return bidFormWithQuote(prev, { lines });
-}
-
-function bidFromRecord(bid) {
-  const lines = Array.isArray(bid.lines) && bid.lines.length > 0
-    ? bid.lines.map((line) => priceBidLine({
-      description: line.description || '',
-      sku: line.sku || '',
-      lineId: line._id ? String(line._id) : '',
-      quantity: line.quantity ?? '',
-      paid: line.paid ?? '',
-      estimate: line.estimate ?? '',
-    }, bid.markupPercent == null || bid.markupPercent === '' ? 30 : bid.markupPercent))
-    : [emptyBidLine()];
-  const estimatedHours = bid.estimatedHours == null || bid.estimatedHours === ''
-    ? ''
-    : bid.estimatedHours;
-  // A stored zero means the company default should fill when the editor opens.
-  const hourlyRate = Number(bid.hourlyRate) > 0 ? bid.hourlyRate : '';
-  const suggested = suggestedQuotedAmount({ lines, estimatedHours, hourlyRate });
-  const stored = bid.quotedAmount ?? '';
-  return {
-    name: bid.name || '',
-    description: bid.description || '',
-    status: bid.status || DEFAULT_BID_STATUS,
-    estimatedHours,
-    hourlyRate,
-    markupPercent: bid.markupPercent == null || bid.markupPercent === '' ? 30 : bid.markupPercent,
-    quotedAmount: stored === '' ? suggested : stored,
-    quotedEdited: stored !== '' && Number(stored) !== suggested,
-    notes: bid.notes || '',
-    lines,
-  };
-}
-
-const fieldClass = 'field';
-const compactFieldClass = 'w-full p-2 border border-slate-300 rounded bg-white text-slate-900';
-
-function withFieldTone(tone) {
-  const toneClass = fieldToneClass(tone);
-  return toneClass ? `${fieldClass} ${toneClass}` : fieldClass;
-}
-
-function cuedCompact(tone) {
-  const toneClass = fieldToneClass(tone);
-  if (!toneClass) return compactFieldClass;
-  return `w-full p-2 border rounded text-slate-900 ${toneClass}`;
-}
-
-function JobField({ label, htmlFor, className = '', children }) {
+function JobPurchaseOrders({ orders }) {
+  if (!orders?.length) return null;
   return (
-    <div className={className}>
-      <label className="field-label" htmlFor={htmlFor}>{label}</label>
-      {children}
-    </div>
-  );
-}
-
-function storedAmount(value, fallback) {
-  if (value == null || value === '') return fallback;
-  const amount = Number(value);
-  return Number.isFinite(amount) ? amount : fallback;
-}
-
-function jobMoneyFromRecord(job) {
-  const computed = computeServiceJobTotals(job);
-  const paidRaw = job?.paidAmount;
-  const hasPaid = !(paidRaw === '' || paidRaw == null);
-  const amountDue = storedAmount(job?.amountDue, computed.amountDue);
-  const paid = hasPaid ? (Number(paidRaw) || 0) : null;
-  return {
-    linesTotal: storedAmount(job?.linesTotal, computed.linesTotal),
-    laborPay: storedAmount(job?.laborPay, computed.laborPay),
-    travelPay: storedAmount(job?.travelPay, computed.travelPay),
-    tax: storedAmount(job?.tax, computed.tax),
-    amountDue,
-    paid,
-    balance: amountDue - (paid || 0),
-  };
-}
-
-function MoneyFigure({ label, value, testId, emphasis = false }) {
-  return (
-    <div className="min-w-0">
-      <p className="text-xs font-medium uppercase tracking-wide text-slate-500">{label}</p>
-      <p data-testid={testId} className={`break-words ${emphasis ? 'text-xl font-bold text-slate-900' : 'text-lg font-semibold text-slate-900'}`}>{value}</p>
-    </div>
-  );
-}
-
-function JobMoneyPanel({
-  totals,
-  paid,
-  balance,
-  quoted = null,
-  cost = null,
-  booksNote = '',
-  receiptKind = 'none',
-  taxRate = '',
-  paidAmount = '',
-  paidDate = '',
-  editing = false,
-  onTaxRate,
-  onPaid,
-  onPaidDate,
-  receivedTone = 'neutral',
-  paidDateTone = 'neutral',
-  taxRateTone = 'neutral',
-}) {
-  return (
-    <section
-      aria-label="Job money"
-      className="min-w-0 max-w-full rounded-2xl border border-emerald-200 bg-emerald-50 p-4"
-    >
-      <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-        <MoneyFigure label="Lines" value={money(totals.linesTotal)} />
-        <MoneyFigure label="Labor" value={money(totals.laborPay)} />
-        <MoneyFigure label="Travel" value={money(totals.travelPay)} />
-        <MoneyFigure label="Tax" value={money(totals.tax)} testId={editing ? 'job-tax' : undefined} />
-        <MoneyFigure label="Amount due" value={money(totals.amountDue)} emphasis />
-      </div>
-      {editing ? (
-        <div className="mt-4 grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-3">
-          <JobField label="Tax rate (%)" htmlFor="job-tax-rate">
-            <input id="job-tax-rate" type="number" min="0" step="0.01" value={taxRate} onChange={(event) => onTaxRate(event.target.value)} className={`${withFieldTone(taxRateTone)} min-w-0 max-w-full`} />
-            <p className="mt-1 text-xs text-slate-600">Taxable parts, labor, and travel. A 2.75% Tennessee city is 9.75%.</p>
-          </JobField>
-          <JobField label="Received" htmlFor="job-paid">
-            <input id="job-paid" type="number" min="0" step="0.01" value={paidAmount} onChange={(event) => onPaid(event.target.value)} className={`${withFieldTone(receivedTone)} min-w-0 max-w-full`} />
-          </JobField>
-          <JobField label="Paid date" htmlFor="job-paid-date">
-            <input id="job-paid-date" type="date" value={paidDate} onChange={(event) => onPaidDate(event.target.value)} className={`${withFieldTone(paidDateTone)} min-w-0 max-w-full`} />
-          </JobField>
-        </div>
-      ) : null}
-      <div className="mt-4 grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-3">
-        {quoted == null ? null : <MoneyFigure label="Quoted" value={money(quoted)} />}
-        {cost == null ? null : <MoneyFigure label="Cost so far" value={money(cost)} />}
-        {editing ? null : <MoneyFigure label="Paid" value={paid == null ? '—' : money(paid)} />}
-        <MoneyFigure label="Balance" value={signedMoney(balance)} emphasis />
-      </div>
-      {receiptKind === 'deposit' ? (
-        <p className="mt-3 text-sm text-slate-700">Deposit received. This job is not paid in full.</p>
-      ) : null}
-      {booksNote ? <p className="mt-2 text-sm text-slate-700">{booksNote}</p> : null}
-    </section>
-  );
-}
-
-function JobSection({ title, children }) {
-  return (
-    <section className="border-t border-slate-200 pt-6 first:border-t-0 first:pt-0">
-      <h4 className="text-xs font-semibold uppercase tracking-wide text-emerald-700">{title}</h4>
-      <div className="mt-3 space-y-3">{children}</div>
-    </section>
+    <p className="text-sm text-emerald-800 mt-2">
+      Purchase order{' '}
+      {orders.map((entry, index) => (
+        <span key={entry.purchaseOrderId || entry.poNumber}>
+          {index > 0 ? ', ' : null}
+          <Link to="/purchase-orders" className="underline font-medium">{entry.poNumber}</Link>
+        </span>
+      ))}
+    </p>
   );
 }
 
@@ -472,7 +177,7 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
     editorSeed.current = jobPage ? editorForPage(customer, jobPage) : null;
   }
   const seeded = editorSeed.current;
-  const auth = { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } };
+  const auth = authConfig();
   const jobs = customer.serviceJobs || [];
   const bids = customer.bids || [];
   const openJobs = useMemo(() => activeRecords(jobs), [jobs]);
@@ -1092,6 +797,8 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
       supplierId: poSupplier,
       jobLabel: formatJobLabel(job),
       customerName: customer.name,
+      customerId: customer._id,
+      serviceJobId: job._id,
     });
     if (!draft.items.length) {
       setPoError('Add a line with a quantity before creating a purchase order');
@@ -1101,8 +808,13 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
     setPoError('');
     try {
       const res = await axios.post(`${API_BASE_URL}/api/purchase-orders`, draft, auth);
-      setPoResult({ jobId: job._id, poNumber: res.data?.poNumber || 'Purchase order' });
+      setPoResult({
+        jobId: job._id,
+        poNumber: res.data?.poNumber || 'Purchase order',
+        purchaseOrderId: res.data?._id,
+      });
       setPoJobId(null);
+      if (onSaved) await onSaved();
     } catch (err) {
       setPoError(err.response?.data?.msg || 'Failed to create purchase order');
     } finally {
@@ -1405,12 +1117,7 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
                       </div>
                     </div>
                   ) : null}
-                  {poResult?.jobId === job._id ? (
-                    <p className="text-sm text-emerald-800 mt-2">
-                      Draft{' '}
-                      <Link to="/purchase-orders" className="underline font-medium">{poResult.poNumber}</Link>
-                    </p>
-                  ) : null}
+                  <JobPurchaseOrders orders={purchaseOrdersForJob(job, poResult)} />
                   <div className="mt-3 border-t border-slate-200 pt-3">
                     <h4 className="font-medium mb-2">Notes</h4>
                     {noteNotice?.jobId === job._id ? <FormStatus message={noteNotice.message} tone="success" /> : null}
@@ -1486,9 +1193,12 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
       {jobPage ? (
         <form id="job-ticket-form" aria-label="Job ticket" onSubmit={saveJob} className="card-surface space-y-6 p-4 text-slate-900 md:p-6">
           {editingJobId ? (
-            <p className="text-sm font-semibold uppercase tracking-wide text-emerald-700">
-              {jobs.find((job) => job._id === editingJobId)?.jobNumber}
-            </p>
+            <div>
+              <p className="text-sm font-semibold uppercase tracking-wide text-emerald-700">
+                {jobs.find((job) => job._id === editingJobId)?.jobNumber}
+              </p>
+              <JobPurchaseOrders orders={purchaseOrdersForJob(jobs.find((job) => String(job._id) === String(editingJobId)), poResult)} />
+            </div>
           ) : null}
           {jobError ? <p role="alert" className="text-red-700">{jobError}</p> : null}
           <JobMoneyPanel

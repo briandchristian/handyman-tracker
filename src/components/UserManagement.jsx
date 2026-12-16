@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import axios from 'axios';
+import { authConfig } from '../services/apiClient';
 import API_BASE_URL from '../config/api';
 import { format } from 'date-fns';
 import SectionToggle from './SectionToggle';
@@ -40,10 +41,7 @@ export default function UserManagement() {
 
   const fetchUsers = async () => {
     try {
-      const token = localStorage.getItem('token');
-      const res = await axios.get(`${API_BASE_URL}/api/admin/users`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      const res = await axios.get(`${API_BASE_URL}/api/admin/users`, authConfig());
       setUsers(Array.isArray(res.data) ? res.data : []);
     } catch (err) {
       console.error('Error fetching users:', err);
@@ -58,10 +56,7 @@ export default function UserManagement() {
   const fetchPendingUsers = async () => {
     try {
       setLoading(true);
-      const token = localStorage.getItem('token');
-      const res = await axios.get(`${API_BASE_URL}/api/admin/users/pending`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      const res = await axios.get(`${API_BASE_URL}/api/admin/users/pending`, authConfig());
       setPendingUsers(Array.isArray(res.data) ? res.data : []);
     } catch (err) {
       console.error('Error fetching pending users:', err);
@@ -78,11 +73,10 @@ export default function UserManagement() {
     if (!confirm(`Approve ${username} as ${label}?`)) return;
 
     try {
-      const token = localStorage.getItem('token');
       await axios.put(
         `${API_BASE_URL}/api/admin/users/${userId}/approve`,
         { role },
-        { headers: { Authorization: `Bearer ${token}` } }
+        authConfig()
       );
       
       setSaveNotice(`${username} approved`);
@@ -97,11 +91,10 @@ export default function UserManagement() {
     if (!confirm(`Reject ${username}'s admin request?`)) return;
 
     try {
-      const token = localStorage.getItem('token');
       await axios.put(
         `${API_BASE_URL}/api/admin/users/${userId}/reject`,
         {},
-        { headers: { Authorization: `Bearer ${token}` } }
+        authConfig()
       );
       
       alert(`❌ ${username} has been rejected`);
@@ -116,11 +109,10 @@ export default function UserManagement() {
     if (!confirm(`Promote ${username} to Super Admin? This gives them full system access.`)) return;
 
     try {
-      const token = localStorage.getItem('token');
       await axios.put(
         `${API_BASE_URL}/api/admin/users/${userId}/promote`,
         {},
-        { headers: { Authorization: `Bearer ${token}` } }
+        authConfig()
       );
       
       setSaveNotice(`${username} promoted`);
@@ -134,10 +126,9 @@ export default function UserManagement() {
     if (!confirm(`Delete user ${username}? This action cannot be undone.`)) return;
 
     try {
-      const token = localStorage.getItem('token');
       await axios.delete(
         `${API_BASE_URL}/api/admin/users/${userId}`,
-        { headers: { Authorization: `Bearer ${token}` } }
+        authConfig()
       );
       
       alert(`🗑️ ${username} has been deleted`);
@@ -176,11 +167,10 @@ export default function UserManagement() {
     }
 
     try {
-      const token = localStorage.getItem('token');
       await axios.put(
         `${API_BASE_URL}/api/admin/users/${passwordResetUser._id}/password`,
         { newPassword },
-        { headers: { Authorization: `Bearer ${token}` } }
+        authConfig()
       );
 
       setSaveNotice(`Password saved for ${passwordResetUser.username}`);
@@ -194,11 +184,10 @@ export default function UserManagement() {
     event.preventDefault();
     const laborRate = Number(new FormData(event.target).get('laborRate'));
     try {
-      const token = localStorage.getItem('token');
       await axios.put(
         `${API_BASE_URL}/api/admin/users/${userId}/labor-rate`,
         { laborRate },
-        { headers: { Authorization: `Bearer ${token}` } }
+        authConfig()
       );
       setSaveNotice('Pay rate saved');
       fetchUsers();

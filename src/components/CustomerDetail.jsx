@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import axios from 'axios';
+import { authConfig } from '../services/apiClient';
 import API_BASE_URL from '../config/api';
 import { formatJobLabel } from '../constants/jobIdentity';
 import { AlignedFormGrid, AlignedFormField } from './common/AlignedFormGrid';
@@ -39,13 +40,11 @@ export default function CustomerDetail() {
     taxExempt: false,
   });
 
-  const auth = { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } };
+  const auth = authConfig();
 
   const loadCustomer = useCallback(async () => {
     try {
-      const res = await axios.get(`${API_BASE_URL}/api/customers/${customerId}`, {
-        headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
-      });
+      const res = await axios.get(`${API_BASE_URL}/api/customers/${customerId}`, authConfig());
       setCustomer(res.data);
       setError('');
       return res.data;

@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import axios from 'axios';
+import { authConfig } from '../services/apiClient';
 import { format } from 'date-fns';
 import { jsPDF } from 'jspdf';
 import API_BASE_URL from '../config/api';
@@ -26,6 +27,8 @@ import { bidPartLinkTone, inventoryPartKeySet } from '../utils/inventoryFromBid'
 import SectionToggle from './SectionToggle';
 import FormStatus from './FormStatus';
 import { clearSectionToggles } from '../constants/sectionToggles';
+import { entryCue, getLastIssuedQuoteFromNotes } from '../utils/projectWorksheet';
+import ProjectNotes from './ProjectNotes';
 import { fetchAdiPriceInventory } from '../services/adiSupplierApi';
 import {
   adiAccountFromSuppliers,
@@ -47,27 +50,6 @@ import {
   projectWorkflowTones,
 } from '../../server/lib/jobFields.js';
 
-function entryCue(typed, savedTone) {
-  const typedIn = typed === 0 || (typed !== '' && typed != null && String(typed).trim() !== '');
-  if (typedIn) return fieldToneClass('done');
-  if (savedTone === 'done') return '';
-  return fieldToneClass(savedTone);
-}
-
-function getLastIssuedQuoteFromNotes(notes = []) {
-  if (!Array.isArray(notes)) return null;
-  for (let i = notes.length - 1; i >= 0; i -= 1) {
-    const note = notes[i];
-    const text = typeof note === 'string' ? note : note?.text;
-    if (!text) continue;
-    const match = String(text).match(/Last quote number issued:\s*(\d+)/i);
-    if (match) {
-      const parsed = parseInt(match[1], 10);
-      if (!Number.isNaN(parsed)) return parsed;
-    }
-  }
-  return null;
-}
 
 export default function ProjectDetails() {
   const { customerId, projectId } = useParams();
@@ -160,9 +142,7 @@ export default function ProjectDetails() {
       console.log('Fetching customer with ID:', customerId);
       console.log('Customer ID type:', typeof customerId);
       
-      const res = await axios.get(`${API_BASE_URL}/api/customers/${customerId}`, { 
-        headers: { Authorization: `Bearer ${token}` } 
-      });
+      const res = await axios.get(`${API_BASE_URL}/api/customers/${customerId}`, authConfig());
       
       const cust = res.data;
       
@@ -189,7 +169,7 @@ export default function ProjectDetails() {
       } else {
         setProject(proj);
         setCustomer({ name: cust.name, phone: cust.phone || '', address: cust.address || '' });
-        const headers = { Authorization: `Bearer ${token}` };
+        const headers = authConfig().headers;
         const [expRes, laborRes, supplierRes, inventoryRes] = await Promise.all([
           axios.get(`${API_BASE_URL}/api/expenses?customerId=${customerId}&projectId=${projectId}`, { headers }).catch(() => ({ data: [] })),
           axios.get(`${API_BASE_URL}/api/labor-entries?customerId=${customerId}&projectId=${projectId}`, { headers }).catch(() => ({ data: [] })),
@@ -245,7 +225,7 @@ export default function ProjectDetails() {
     try {
       await axios.put(`${API_BASE_URL}/api/customers/${customerId}/projects/${projectId}/bid`, 
         { bidAmount: parseFloat(bidAmount) }, 
-        { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } }
+        authConfig()
       );
       setBidAmount('');
       fetchProject({ saved: 'Saved' });
@@ -263,7 +243,7 @@ export default function ProjectDetails() {
     try {
       await axios.put(`${API_BASE_URL}/api/customers/${customerId}/projects/${projectId}/bill`, 
         { billAmount: parseFloat(billAmount) }, 
-        { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } }
+        authConfig()
       );
       setBillAmount('');
       fetchProject({ saved: 'Saved' });
@@ -282,7 +262,7 @@ export default function ProjectDetails() {
       await axios.put(
         `${API_BASE_URL}/api/customers/${customerId}/projects/${projectId}/paid`,
         { paidToDate: parseFloat(paidToDateAmount) },
-        { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } }
+        authConfig()
       );
       setPaidToDateAmount('');
       fetchProject({ saved: 'Saved' });
@@ -301,7 +281,7 @@ export default function ProjectDetails() {
       await axios.put(
         `${API_BASE_URL}/api/customers/${customerId}/projects/${projectId}/tax-rate`,
         { taxRate: parseFloat(taxRateAmount) },
-        { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } }
+        authConfig()
       );
       setTaxRateAmount('');
       fetchProject({ saved: 'Saved' });
@@ -319,7 +299,7 @@ export default function ProjectDetails() {
     try {
       await axios.put(`${API_BASE_URL}/api/customers/${customerId}/projects/${projectId}/schedule`, 
         { scheduleDate }, 
-        { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } }
+        authConfig()
       );
       setScheduleDate('');
       fetchProject({ saved: 'Saved' });
@@ -334,7 +314,7 @@ export default function ProjectDetails() {
       try {
         await axios.put(`${API_BASE_URL}/api/customers/${customerId}/projects/${projectId}/complete`, 
           {}, 
-          { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } }
+          authConfig()
         );
         fetchProject({ saved: 'Saved' });
       } catch (err) {
@@ -358,7 +338,7 @@ export default function ProjectDetails() {
           sold: newMaterial.sold === '' ? undefined : parseFloat(newMaterial.sold),
           markup: parseFloat(newMaterial.markup || 0)
         }, 
-        { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } }
+        authConfig()
       );
       setNewMaterial({ item: '', quantity: 0, cost: 0, sold: '', markup: 0 });
       fetchProject({ saved: 'Saved' });
@@ -382,7 +362,7 @@ export default function ProjectDetails() {
           estimate: parseFloat(newBidMaterial.estimate || 0),
           ...(newBidMaterial.sku.trim() ? { sku: newBidMaterial.sku.trim() } : {}),
         },
-        { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } }
+        authConfig()
       );
       setNewBidMaterial({ item: '', quantity: '', estimate: '', sku: '' });
       fetchProject({ saved: 'Saved' });
@@ -397,7 +377,7 @@ export default function ProjectDetails() {
     try {
       await axios.delete(
         `${API_BASE_URL}/api/customers/${customerId}/projects/${projectId}/bid-materials/${bidMaterialId}`,
-        { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } }
+        authConfig()
       );
       if (editingBidMaterialId === bidMaterialId) cancelEditBidMaterial();
       fetchProject({ saved: 'Saved' });
@@ -442,7 +422,7 @@ export default function ProjectDetails() {
           sku,
           ...(draft.adiQuote ? { adiQuote: draft.adiQuote } : {}),
         },
-        { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } }
+        authConfig()
       );
       cancelEditBidMaterial();
       fetchProject({ saved: 'Saved' });
@@ -484,7 +464,7 @@ export default function ProjectDetails() {
           sku: update.sku,
           adiQuote: update.adiQuote,
         },
-        { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } }
+        authConfig()
       );
       fetchProject({ saved: 'Saved' });
     } catch (err) {
@@ -504,7 +484,7 @@ export default function ProjectDetails() {
       await axios.post(
         `${API_BASE_URL}/api/customers/${customerId}/projects/${projectId}/bid-materials/reorder`,
         { orderedIds: next.map((line) => line._id) },
-        { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } }
+        authConfig()
       );
       fetchProject({ silent: true });
     } catch (err) {
@@ -546,7 +526,7 @@ export default function ProjectDetails() {
       await axios.post(
         `${API_BASE_URL}/api/customers/${customerId}/projects/${projectId}/bid-materials/copy-to-job`,
         {},
-        { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } }
+        authConfig()
       );
       fetchProject({ saved: 'Saved' });
     } catch (err) {
@@ -583,7 +563,7 @@ export default function ProjectDetails() {
     const postInventory = (overwrite) => axios.post(
       `${API_BASE_URL}/api/customers/${customerId}/projects/${projectId}/bid-materials/send-to-inventory`,
       payloadFor(overwrite),
-      { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } }
+      authConfig()
     );
     const report = (res) => {
       rememberInventoryParts(res.data?.createdParts, false);
@@ -630,7 +610,7 @@ export default function ProjectDetails() {
           customerId,
           projectId,
         },
-        { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } }
+        authConfig()
       );
       setNewExpense({
         date: new Date().toISOString().slice(0, 10),
@@ -660,9 +640,7 @@ export default function ProjectDetails() {
         customerId,
         projectId,
       };
-      await axios.post(`${API_BASE_URL}/api/labor-entries`, payload, {
-        headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
-      });
+      await axios.post(`${API_BASE_URL}/api/labor-entries`, payload, authConfig());
       setNewLabor({
         date: new Date().toISOString().slice(0, 10),
         hours: '',
@@ -724,7 +702,7 @@ export default function ProjectDetails() {
           description: editExpense.description,
           costCenterCode: editExpense.costCenterCode,
         },
-        { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } }
+        authConfig()
       );
       cancelEditExpense();
       fetchProject({ saved: 'Saved' });
@@ -737,9 +715,7 @@ export default function ProjectDetails() {
   const deleteJobExpense = async (expenseId) => {
     if (!window.confirm('Are you sure you want to delete this expense?')) return;
     try {
-      await axios.delete(`${API_BASE_URL}/api/expenses/${expenseId}`, {
-        headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
-      });
+      await axios.delete(`${API_BASE_URL}/api/expenses/${expenseId}`, authConfig());
       if (editingExpenseId === expenseId) cancelEditExpense();
       fetchProject({ saved: 'Saved' });
     } catch (err) {
@@ -783,9 +759,7 @@ export default function ProjectDetails() {
         workType: editLabor.workType,
         notes: editLabor.notes,
       };
-      await axios.put(`${API_BASE_URL}/api/labor-entries/${laborId}`, payload, {
-        headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
-      });
+      await axios.put(`${API_BASE_URL}/api/labor-entries/${laborId}`, payload, authConfig());
       cancelEditLabor();
       fetchProject({ saved: 'Saved' });
     } catch (err) {
@@ -797,9 +771,7 @@ export default function ProjectDetails() {
   const deleteJobLabor = async (laborId) => {
     if (!window.confirm('Are you sure you want to delete this labor entry?')) return;
     try {
-      await axios.delete(`${API_BASE_URL}/api/labor-entries/${laborId}`, {
-        headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
-      });
+      await axios.delete(`${API_BASE_URL}/api/labor-entries/${laborId}`, authConfig());
       if (editingLaborId === laborId) cancelEditLabor();
       fetchProject({ saved: 'Saved' });
     } catch (err) {
@@ -828,9 +800,7 @@ export default function ProjectDetails() {
       setCatalogLoading(true);
       const token = localStorage.getItem('token');
       if (!token) return;
-      const res = await axios.get(`${API_BASE_URL}/api/suppliers`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      const res = await axios.get(`${API_BASE_URL}/api/suppliers`, authConfig());
       const suppliers = Array.isArray(res.data) ? res.data : (res.data?.suppliers || []);
       const flattened = suppliers.flatMap((supplier) =>
         (supplier.catalog || []).map((item, idx) => ({
@@ -854,9 +824,7 @@ export default function ProjectDetails() {
   const deleteMaterial = async (materialId) => {
     if (window.confirm('Are you sure you want to delete this material?')) {
       try {
-        await axios.delete(`${API_BASE_URL}/api/customers/${customerId}/projects/${projectId}/materials/${materialId}`, { 
-          headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } 
-        });
+        await axios.delete(`${API_BASE_URL}/api/customers/${customerId}/projects/${projectId}/materials/${materialId}`, authConfig());
         fetchProject({ saved: 'Saved' });
       } catch (err) {
         console.error('Error deleting material:', err);
@@ -920,7 +888,7 @@ export default function ProjectDetails() {
           markup: markupPct,
           taxable: editMaterial.taxable !== false,
         },
-        { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } }
+        authConfig()
       );
 
       cancelEditMaterial();
@@ -936,7 +904,7 @@ export default function ProjectDetails() {
       await axios.put(
         `${API_BASE_URL}/api/customers/${customerId}/projects/${projectId}/materials/${material._id}`,
         { taxable: material.taxable === false },
-        { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } }
+        authConfig()
       );
       fetchProject({ saved: 'Saved' });
     } catch (err) {
@@ -993,7 +961,7 @@ export default function ProjectDetails() {
         await axios.post(
           `${API_BASE_URL}/api/customers/${customerId}/projects/${projectId}/notes`,
           { text: `Last quote number issued: ${quoteNum}` },
-          { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } }
+          authConfig()
         );
         fetchProject({ saved: 'Saved' });
       } catch (err) {
@@ -1117,7 +1085,7 @@ export default function ProjectDetails() {
       await axios.post(
         `${API_BASE_URL}/api/customers/${customerId}/projects/${projectId}/notes`,
         { text },
-        { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } }
+        authConfig()
       );
       setNewNote('');
       fetchProject({ saved: 'Saved' });
@@ -1152,7 +1120,7 @@ export default function ProjectDetails() {
       await axios.put(
         `${API_BASE_URL}/api/customers/${customerId}/projects/${projectId}/notes/${noteId}`,
         { text },
-        { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } }
+        authConfig()
       );
       cancelEditNote();
       fetchProject({ saved: 'Saved' });
@@ -1166,7 +1134,7 @@ export default function ProjectDetails() {
     try {
       await axios.delete(
         `${API_BASE_URL}/api/customers/${customerId}/projects/${projectId}/notes/${noteId}`,
-        { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } }
+        authConfig()
       );
       if (editingNoteId === String(noteId)) {
         cancelEditNote();
@@ -1181,7 +1149,7 @@ export default function ProjectDetails() {
   const deleteProject = async () => {
     if (window.confirm('Are you sure you want to delete this project?')) {
       try {
-        await axios.delete(`${API_BASE_URL}/api/customers/${customerId}/projects/${projectId}`, { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } });
+        await axios.delete(`${API_BASE_URL}/api/customers/${customerId}/projects/${projectId}`, authConfig());
         navigate('/customers');
       } catch (err) {
         console.error('Error deleting project:', err);
@@ -1234,7 +1202,7 @@ export default function ProjectDetails() {
           },
           workType: normalizeProjectWorkType(editProjectInfo.workType),
         },
-        { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } }
+        authConfig()
       );
       setEditingProjectInfo(false);
       fetchProject({ saved: 'Saved' });
@@ -2384,7 +2352,7 @@ export default function ProjectDetails() {
                 await axios.put(
                   `${API_BASE_URL}/api/customers/${customerId}/projects/${projectId}`,
                   { customerLaborRate: Number(rate) },
-                  { headers: { Authorization: `Bearer ${localStorage.getItem('token')}` } },
+                  authConfig(),
                 );
                 fetchProject({ saved: 'Saved' });
               } catch (err) {
@@ -2549,83 +2517,19 @@ export default function ProjectDetails() {
       </SectionToggle>
       </SectionToggle>
 
-      <SectionToggle title="Notes" className="mt-6">
-        {project.notes && project.notes.length > 0 ? (
-          <ul className="space-y-2 mb-4">
-            {project.notes.map((note, i) => (
-              <li key={note._id ? String(note._id) : `note-${i}`} className="text-black border-l-4 border-blue-400 pl-3 py-1">
-                {editingNoteId === String(note._id) ? (
-                  <div className="space-y-2">
-                    <textarea
-                      aria-label="Edit note text"
-                      rows={3}
-                      value={editNoteText}
-                      onChange={(e) => setEditNoteText(e.target.value)}
-                      className="w-full p-2 border border-gray-300 rounded bg-gray-100 text-black"
-                    />
-                    <div className="flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        onClick={() => saveEditedNote(String(note._id))}
-                        className="bg-blue-500 text-white px-3 py-1 rounded hover:bg-blue-600"
-                      >
-                        Save Note
-                      </button>
-                      <button
-                        type="button"
-                        onClick={cancelEditNote}
-                        className="bg-gray-200 text-black px-3 py-1 rounded hover:bg-gray-300"
-                      >
-                        Cancel Edit
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <>
-                    <p className="whitespace-pre-wrap">{note.text}</p>
-                    <div className="flex flex-wrap gap-2 mt-2">
-                      <button
-                        type="button"
-                        onClick={() => startEditNote(note)}
-                        className="bg-yellow-500 text-white px-3 py-1 rounded hover:bg-yellow-600 text-sm"
-                      >
-                        Edit Note
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => deleteNote(String(note._id))}
-                        className="bg-red-500 text-white px-3 py-1 rounded hover:bg-red-600 text-sm"
-                      >
-                        Delete Note
-                      </button>
-                    </div>
-                    {note.addedAt && (
-                      <p className="text-sm text-gray-500 mt-1">{format(new Date(note.addedAt), 'PPp')}</p>
-                    )}
-                  </>
-                )}
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="text-gray-600 mb-4">No notes yet.</p>
-        )}
-        <div className="flex gap-2 flex-wrap">
-          <textarea
-            placeholder="Add a note..."
-            value={newNote}
-            onChange={e => setNewNote(e.target.value)}
-            rows={2}
-            className="p-2 border border-gray-300 rounded bg-gray-100 text-black flex-1 min-w-[200px]"
-          />
-          <button
-            onClick={addNote}
-            className="bg-blue-500 text-white px-4 py-2 rounded hover:bg-blue-600 font-medium self-end"
-          >
-            Add Note
-          </button>
-        </div>
-      </SectionToggle>
+      <ProjectNotes
+        notes={project.notes}
+        editingNoteId={editingNoteId}
+        editNoteText={editNoteText}
+        onEditNoteText={setEditNoteText}
+        onSaveNote={saveEditedNote}
+        onCancelEdit={cancelEditNote}
+        onStartEdit={startEditNote}
+        onDeleteNote={deleteNote}
+        newNote={newNote}
+        onNewNote={setNewNote}
+        onAddNote={addNote}
+      />
       
       <button onClick={deleteProject} className="mt-6 bg-red-500 text-white p-2 rounded">Delete Project</button>
     </div>

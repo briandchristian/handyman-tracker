@@ -8,6 +8,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import axios from 'axios';
+import { authConfig } from '../services/apiClient';
 import API_BASE_URL from '../config/api';
 import {
   DEFAULT_PRINCIPAL,
@@ -35,9 +36,6 @@ const signedMoney = (value) => {
   return money(amount);
 };
 
-const authHeaders = () => ({
-  headers: { Authorization: `Bearer ${localStorage.getItem('token')}` },
-});
 
 export default function SubcontractorJobs() {
   const [orders, setOrders] = useState([]);
@@ -50,7 +48,7 @@ export default function SubcontractorJobs() {
     let cancelled = false;
     (async () => {
       try {
-        const res = await axios.get(`${API_BASE_URL}/api/subcontractor-work-orders`, authHeaders());
+        const res = await axios.get(`${API_BASE_URL}/api/subcontractor-work-orders`, authConfig());
         if (!cancelled) setOrders(Array.isArray(res.data) ? res.data : []);
       } catch (err) {
         if (!cancelled) setError(err.response?.data?.msg || 'Failed to load work orders');
