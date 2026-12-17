@@ -337,6 +337,111 @@ describe('CustomerDetail', () => {
     expect(await within(job).findByRole('link', { name: 'PO-2026-0004' })).toHaveAttribute('href', '/purchase-orders');
   });
 
+  test('keeps Create PO on an archived job that still has lines', async () => {
+    const archivedJob = {
+      ...customer.serviceJobs[0],
+      _id: 'j-archived',
+      name: 'New Hallway Camera',
+      jobNumber: 'A-1005-J0001',
+      status: 'paid',
+      archivedAt: '2026-12-15T17:06:30.826Z',
+      chargeLines: [
+        { description: 'IQ panel', sku: 'Q9-IQH5018', quantity: 1, price: 344.83, paid: 265.25 },
+      ],
+    };
+    axios.get.mockImplementation((url) => {
+      if (String(url).includes('/api/suppliers')) {
+        return Promise.resolve({ data: { suppliers: [{ _id: 's1', name: 'ADI' }] } });
+      }
+      return Promise.resolve({ data: { ...customer, serviceJobs: [archivedJob] } });
+    });
+    axios.post.mockResolvedValue({ data: { _id: 'po1', poNumber: 'PO-2026-0008' } });
+    await renderPage();
+
+    expect(screen.queryByTestId('job-ticket-j-archived')).not.toBeInTheDocument();
+    const archived = screen.getByTestId('archived-job-j-archived');
+    await userEvent.click(within(archived).getByRole('button', { name: 'Create PO' }));
+    await userEvent.selectOptions(await within(archived).findByLabelText('PO supplier'), 's1');
+    await userEvent.click(within(archived).getByRole('button', { name: 'Create purchase order' }));
+
+    await waitFor(() => {
+      expect(axios.post).toHaveBeenCalledWith(
+        expect.stringContaining('/api/purchase-orders'),
+        expect.objectContaining({
+          supplier: 's1',
+          customerId: 'c1',
+          serviceJobId: 'j-archived',
+          items: [expect.objectContaining({ sku: 'Q9-IQH5018', quantity: 1, unitPrice: 265.25 })],
+        }),
+        expect.any(Object)
+      );
+    });
+    expect(await within(archived).findByRole('link', { name: 'PO-2026-0008' })).toBeInTheDocument();
+  });
+
+  test('shows Create PO on a saved job ticket', async () => {
+    axios.get.mockImplementation((url) => {
+      if (String(url).includes('/api/suppliers')) {
+        return Promise.resolve({ data: { suppliers: [{ _id: 's1', name: 'ADI' }] } });
+      }
+      return Promise.resolve({ data: customer });
+    });
+    axios.post.mockResolvedValue({ data: { _id: 'po1', poNumber: 'PO-2026-0009' } });
+    await renderPage('/customers/c1/jobs/j1');
+
+    const editor = await screen.findByRole('form', { name: 'Job ticket' });
+    await userEvent.click(within(editor).getByRole('button', { name: 'Create PO' }));
+    await userEvent.selectOptions(await within(editor).findByLabelText('PO supplier'), 's1');
+    await userEvent.click(within(editor).getByRole('button', { name: 'Create purchase order' }));
+
+    await waitFor(() => {
+      expect(axios.post).toHaveBeenCalledWith(
+        expect.stringContaining('/api/purchase-orders'),
+        expect.objectContaining({
+          supplier: 's1',
+          customerId: 'c1',
+          serviceJobId: 'j1',
+          items: [expect.objectContaining({ description: 'Keypad', quantity: 1 })],
+        }),
+        expect.any(Object)
+      );
+    });
+  });
+
+  test('shows Create PO on a saved job that has no lines yet', async () => {
+    axios.get.mockResolvedValue({
+      data: {
+        ...customer,
+        serviceJobs: [{
+          ...customer.serviceJobs[0],
+          _id: 'j-empty',
+          name: 'Test job 99',
+          jobNumber: 'A-1005-J0002',
+          status: 'scheduled',
+          siteName: 'Mars Hill Church',
+          chargeLines: [],
+          parts: [],
+          amountDue: 0,
+          paidAmount: null,
+        }],
+      },
+    });
+    await renderPage();
+
+    const job = screen.getByTestId('job-ticket-j-empty');
+    expect(job).toHaveTextContent('A-1005-J0002 · Test job 99');
+    await userEvent.click(within(job).getByRole('button', { name: 'Create PO' }));
+    expect(await within(job).findByRole('alert')).toHaveTextContent(
+      'Add a line with a quantity before creating a purchase order'
+    );
+  });
+
+  test('a new unsaved job does not offer Create PO', async () => {
+    await renderPage('/customers/c1/jobs/new');
+    const editor = await screen.findByRole('form', { name: 'Job ticket' });
+    expect(within(editor).queryByRole('button', { name: 'Create PO' })).not.toBeInTheDocument();
+  });
+
   test('shows a purchase order that was already saved on the job', async () => {
     axios.get.mockResolvedValue({
       data: {

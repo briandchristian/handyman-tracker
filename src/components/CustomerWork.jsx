@@ -7,6 +7,8 @@
  * Notes on a job are a list, separate from the job form, so saving the job leaves them in place.
  * Create PO copies the job lines onto a draft purchase order and keeps that order on the job.
  * Cost is the supplier price. The link stays after sign-out.
+ * The button stays on every saved job: the open list, that job's ticket, and a paid job that has been archived.
+ * A job with no lines yet still shows Create PO. Choosing it asks for a line with a quantity.
  * Generate bid prints the shared bid document from these lines and the quoted amount.
  * Quick pick stores a line's description, SKU, price, and paid amount for the next job.
  * On a job, that list stays closed until Quick picks is opened.
@@ -50,6 +52,7 @@
  * A line marked off stays out of the tax. Hours and travel stay in.
  * Archive a bid to take it off the inventory jump list. Archive a paid job
  * to take it off the working job list. Restore puts either one back.
+ * Create PO stays on an archived job, including one that has no lines yet.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { JOB_LABOR_WORK_TYPES, LABOR_WORK_TYPES } from '../constants/laborWorkTypes';
@@ -147,6 +150,40 @@ function purchaseOrdersForJob(job, poResult) {
     && !saved.some((entry) => entry.poNumber === poResult.poNumber);
   if (!justCreated) return saved;
   return [...saved, { poNumber: poResult.poNumber, purchaseOrderId: poResult.purchaseOrderId }];
+}
+
+function jobCanCreatePurchaseOrder(job) {
+  return Boolean(job?._id);
+}
+
+function PurchaseOrderPanel({ job, supplier, suppliers, error, onSupplier, onCreate, onCancel }) {
+  return (
+    <div className="mt-3 border-t border-slate-200 pt-3">
+      <h4 className="font-medium mb-2">Purchase order</h4>
+      <p className="text-sm text-slate-600 mb-2">
+        {purchaseOrderDraftFromJob(job).items.length} lines. Cost is the supplier price. A blank cost stays zero until you set it on the order.
+      </p>
+      {error ? <p role="alert" className="text-red-700 mb-2">{error}</p> : null}
+      <div className="flex flex-wrap gap-2 items-end">
+        <label className="text-sm text-slate-700">
+          PO supplier
+          <select
+            aria-label="PO supplier"
+            value={supplier}
+            onChange={(event) => onSupplier(event.target.value)}
+            className={`${compactFieldClass} mt-1`}
+          >
+            <option value="">Choose a supplier</option>
+            {suppliers.map((row) => (
+              <option key={row._id} value={row._id}>{row.name}</option>
+            ))}
+          </select>
+        </label>
+        <button type="button" className="btn-primary" onClick={() => onCreate(job)}>Create purchase order</button>
+        <button type="button" className="btn-secondary" onClick={onCancel}>Cancel</button>
+      </div>
+    </div>
+  );
 }
 
 function JobPurchaseOrders({ orders }) {
@@ -775,15 +812,16 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
   const openPurchaseOrder = async (job) => {
     setPoJobId(job._id);
     setPoSupplier('');
-    setPoError('');
     setPoResult(null);
+    const needsLine = purchaseOrderDraftFromJob(job).items.length === 0;
+    setPoError(needsLine ? 'Add a line with a quantity before creating a purchase order' : '');
     try {
       const res = await axios.get(`${API_BASE_URL}/api/suppliers`, auth);
       const list = Array.isArray(res.data) ? res.data : (res.data?.suppliers || []);
       setPoSuppliers(list);
     } catch (err) {
       setPoSuppliers([]);
-      setPoError(err.response?.data?.msg || 'Failed to load suppliers');
+      if (!needsLine) setPoError(err.response?.data?.msg || 'Failed to load suppliers');
     }
   };
 
@@ -1068,7 +1106,7 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
                     </div>
                     <div className="md:text-right">
                       <div className="flex gap-2 md:justify-end mt-2">
-                        {purchaseOrderDraftFromJob(job).items.length > 0 ? (
+                        {jobCanCreatePurchaseOrder(job) ? (
                           <button type="button" className="btn-row btn-row-secondary" onClick={() => openPurchaseOrder(job)}>Create PO</button>
                         ) : null}
                         <button type="button" className="btn-row btn-row-secondary" onClick={() => openJobPage(job._id)}>Edit</button>
@@ -1091,31 +1129,15 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
                     />
                   </div>
                   {poJobId === job._id ? (
-                    <div className="mt-3 border-t border-slate-200 pt-3">
-                      <h4 className="font-medium mb-2">Purchase order</h4>
-                      <p className="text-sm text-slate-600 mb-2">
-                        {purchaseOrderDraftFromJob(job).items.length} lines. Cost is the supplier price. A blank cost stays zero until you set it on the order.
-                      </p>
-                      {poError ? <p role="alert" className="text-red-700 mb-2">{poError}</p> : null}
-                      <div className="flex flex-wrap gap-2 items-end">
-                        <label className="text-sm text-slate-700">
-                          PO supplier
-                          <select
-                            aria-label="PO supplier"
-                            value={poSupplier}
-                            onChange={(event) => setPoSupplier(event.target.value)}
-                            className={`${compactFieldClass} mt-1`}
-                          >
-                            <option value="">Choose a supplier</option>
-                            {poSuppliers.map((supplier) => (
-                              <option key={supplier._id} value={supplier._id}>{supplier.name}</option>
-                            ))}
-                          </select>
-                        </label>
-                        <button type="button" className="btn-primary" onClick={() => createPurchaseOrder(job)}>Create purchase order</button>
-                        <button type="button" className="btn-secondary" onClick={() => setPoJobId(null)}>Cancel</button>
-                      </div>
-                    </div>
+                    <PurchaseOrderPanel
+                      job={job}
+                      supplier={poSupplier}
+                      suppliers={poSuppliers}
+                      error={poError}
+                      onSupplier={setPoSupplier}
+                      onCreate={createPurchaseOrder}
+                      onCancel={() => setPoJobId(null)}
+                    />
                   ) : null}
                   <JobPurchaseOrders orders={purchaseOrdersForJob(job, poResult)} />
                   <div className="mt-3 border-t border-slate-200 pt-3">
@@ -1195,9 +1217,23 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
           {editingJobId ? (
             <div>
               <p className="text-sm font-semibold uppercase tracking-wide text-emerald-700">
-                {jobs.find((job) => job._id === editingJobId)?.jobNumber}
+                {pageRecord?.jobNumber}
               </p>
-              <JobPurchaseOrders orders={purchaseOrdersForJob(jobs.find((job) => String(job._id) === String(editingJobId)), poResult)} />
+              <JobPurchaseOrders orders={purchaseOrdersForJob(pageRecord, poResult)} />
+              {pageRecord && jobCanCreatePurchaseOrder(pageRecord) ? (
+                <button type="button" className="btn-row btn-row-secondary mt-2" onClick={() => openPurchaseOrder(pageRecord)}>Create PO</button>
+              ) : null}
+              {pageRecord && poJobId === pageRecord._id ? (
+                <PurchaseOrderPanel
+                  job={pageRecord}
+                  supplier={poSupplier}
+                  suppliers={poSuppliers}
+                  error={poError}
+                  onSupplier={setPoSupplier}
+                  onCreate={createPurchaseOrder}
+                  onCancel={() => setPoJobId(null)}
+                />
+              ) : null}
             </div>
           ) : null}
           {jobError ? <p role="alert" className="text-red-700">{jobError}</p> : null}
@@ -1894,8 +1930,25 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
                       <h3 className="font-semibold">{formatJobLabel(job)}</h3>
                       <p className="text-sm text-slate-600 capitalize">{job.workType} · {job.status}</p>
                     </div>
-                    <button type="button" className="btn-row btn-row-secondary" onClick={() => restoreJob(job)}>Restore job</button>
+                    <div className="flex gap-2">
+                      {jobCanCreatePurchaseOrder(job) ? (
+                        <button type="button" className="btn-row btn-row-secondary" onClick={() => openPurchaseOrder(job)}>Create PO</button>
+                      ) : null}
+                      <button type="button" className="btn-row btn-row-secondary" onClick={() => restoreJob(job)}>Restore job</button>
+                    </div>
                   </div>
+                  {poJobId === job._id ? (
+                    <PurchaseOrderPanel
+                      job={job}
+                      supplier={poSupplier}
+                      suppliers={poSuppliers}
+                      error={poError}
+                      onSupplier={setPoSupplier}
+                      onCreate={createPurchaseOrder}
+                      onCancel={() => setPoJobId(null)}
+                    />
+                  ) : null}
+                  <JobPurchaseOrders orders={purchaseOrdersForJob(job, poResult)} />
                 </article>
               ))}
             </div>

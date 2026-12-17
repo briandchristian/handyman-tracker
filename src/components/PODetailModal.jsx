@@ -31,6 +31,7 @@ import {
 } from '../utils/adiIntegration';
 import { handleApiError, formatErrorAlert } from '../utils/errorHandler';
 import { getStatusBadge, getStatusIcon } from '../utils/poStatus';
+import { COMPANY_NAME } from '../constants/companyContact';
 
 // PO Detail Modal Component
 const fulfillmentFromIntegration = (source = {}) => ({
@@ -630,12 +631,23 @@ export function PODetailModal({ po, onClose, onUpdate, onSync }) {
     }
   };
 
+  /**
+   * The printed purchase order shows the company logo above the order.
+   * Printing waits until that image has loaded so the mark is on the page.
+   */
   const handlePrint = () => {
     const printWindow = window.open('', '_blank');
-    const content = generatePrintHTML();
-    printWindow.document.write(content);
+    if (!printWindow) return;
+    printWindow.document.write(generatePrintHTML());
     printWindow.document.close();
-    printWindow.print();
+    const logo = printWindow.document.getElementById?.('po-brand-logo');
+    const startPrint = () => printWindow.print();
+    if (!logo || logo.complete) {
+      startPrint();
+      return;
+    }
+    logo.onload = startPrint;
+    logo.onerror = startPrint;
   };
 
   const generatePrintHTML = () => {
@@ -648,6 +660,8 @@ export function PODetailModal({ po, onClose, onUpdate, onSync }) {
       }
     };
 
+    const logoSrc = `${window.location.origin}/logo.png`;
+
     return `
       <!DOCTYPE html>
       <html>
@@ -655,6 +669,9 @@ export function PODetailModal({ po, onClose, onUpdate, onSync }) {
         <title>Purchase Order ${po.poNumber}</title>
         <style>
           body { font-family: Arial, sans-serif; padding: 40px; color: #000; }
+          .brand { display: flex; align-items: center; gap: 16px; margin-bottom: 24px; }
+          .brand img { width: 96px; height: 96px; object-fit: contain; }
+          .brand-name { margin: 0; font-size: 22px; font-weight: bold; letter-spacing: 0.04em; text-transform: uppercase; }
           h1 { color: #000; border-bottom: 2px solid #000; padding-bottom: 10px; }
           table { width: 100%; border-collapse: collapse; margin-top: 20px; }
           th, td { border: 1px solid #ccc; padding: 8px; text-align: left; }
@@ -665,6 +682,10 @@ export function PODetailModal({ po, onClose, onUpdate, onSync }) {
         </style>
       </head>
       <body>
+        <div class="brand">
+          <img id="po-brand-logo" src="${logoSrc}" alt="Christian Security Services Logo" />
+          <p class="brand-name">${COMPANY_NAME}</p>
+        </div>
         <h1>Purchase Order</h1>
         <div class="header-info">
           <p><strong>PO Number:</strong> ${po.poNumber}</p>

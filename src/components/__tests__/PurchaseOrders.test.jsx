@@ -321,13 +321,22 @@ describe('PurchaseOrders Component - Phase 2B', () => {
     });
   });
 
-  test('should print PO', async () => {
+  test('should print PO with the branding logo', async () => {
+    let onLogoLoad;
+    const print = jest.fn();
+    const write = jest.fn();
+    const logo = {
+      complete: false,
+      set onload(handler) { onLogoLoad = handler; },
+      set onerror(handler) { this._onerror = handler; },
+    };
     const mockOpen = jest.fn(() => ({
       document: {
-        write: jest.fn(),
-        close: jest.fn()
+        write,
+        close: jest.fn(),
+        getElementById: jest.fn(() => logo),
       },
-      print: jest.fn(),
+      print,
       close: jest.fn()
     }));
     global.window.open = mockOpen;
@@ -349,6 +358,13 @@ describe('PurchaseOrders Component - Phase 2B', () => {
     await waitFor(() => {
       expect(mockOpen).toHaveBeenCalled();
     });
+    const html = write.mock.calls.map((call) => call[0]).join('');
+    expect(html).toContain('/logo.png');
+    expect(html).toContain('id="po-brand-logo"');
+    expect(html).toContain('Christian Security Services Logo');
+    expect(print).not.toHaveBeenCalled();
+    onLogoLoad();
+    expect(print).toHaveBeenCalled();
   });
 
   test('should accept initial cart data', async () => {
