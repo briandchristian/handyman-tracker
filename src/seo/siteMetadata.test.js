@@ -74,9 +74,12 @@ describe('public search metadata', () => {
     expect(robots).toContain('Disallow: /api/');
     expect(robots).toContain('Disallow: /dashboard');
     expect(robots).toContain('Disallow: /customers');
-    expect(robots).not.toContain('Disallow: /service-area');
-    expect(robots).not.toContain('Disallow: /bid');
-    expect(robots).not.toContain('Disallow: /build-a-bid');
+    expect(robots).toContain('Disallow: /quick-picks');
+    expect(robots).toContain('Disallow: /bid-template');
+    const lines = robots.split('\n').map((line) => line.trim());
+    expect(lines).not.toContain('Disallow: /service-area');
+    expect(lines).not.toContain('Disallow: /bid');
+    expect(lines).not.toContain('Disallow: /build-a-bid');
   });
 
   test('local business data includes the license, phone, and every service city', () => {

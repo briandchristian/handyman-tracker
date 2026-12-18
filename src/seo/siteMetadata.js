@@ -234,6 +234,8 @@ Disallow: /admin/
 Disallow: /suppliers
 Disallow: /purchase-orders
 Disallow: /inventory
+Disallow: /quick-picks
+Disallow: /bid-template
 Disallow: /accounting
 Disallow: /subcontractor
 

@@ -85,6 +85,10 @@
       "destination": "/index.html"
     },
     {
+      "source": "/customers/:customerId/jobs/:jobId",
+      "destination": "/index.html"
+    },
+    {
       "source": "/installation-history",
       "destination": "/index.html"
     },
@@ -110,6 +114,14 @@
     },
     {
       "source": "/inventory",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/quick-picks",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/bid-template",
       "destination": "/index.html"
     },
     {
