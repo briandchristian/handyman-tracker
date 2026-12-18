@@ -48,6 +48,7 @@ describe('public search metadata', () => {
       expect.arrayContaining([
         `${SITE_ORIGIN}/`,
         `${SITE_ORIGIN}/bid`,
+        `${SITE_ORIGIN}/build-a-bid`,
         `${SITE_ORIGIN}/service-area`,
         `${SITE_ORIGIN}/services/burglar-alarms`,
         `${SITE_ORIGIN}/services/fire-alarms`,
@@ -59,6 +60,7 @@ describe('public search metadata', () => {
         `${SITE_ORIGIN}/privacy-policy`,
       ])
     );
+    expect(xml).toContain('<lastmod>2026-12-18</lastmod>');
     expect(xml).not.toMatch(/\/login|\/dashboard|\/customers|\/api\//);
     expect(new Set(INDEXABLE_PAGES.map((page) => page.title)).size).toBe(INDEXABLE_PAGES.length);
     expect(new Set(INDEXABLE_PAGES.map((page) => page.description)).size).toBe(
@@ -74,6 +76,7 @@ describe('public search metadata', () => {
     expect(robots).toContain('Disallow: /customers');
     expect(robots).not.toContain('Disallow: /service-area');
     expect(robots).not.toContain('Disallow: /bid');
+    expect(robots).not.toContain('Disallow: /build-a-bid');
   });
 
   test('local business data includes the license, phone, and every service city', () => {

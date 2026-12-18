@@ -25,6 +25,10 @@
       "destination": "/bid/index.html"
     },
     {
+      "source": "/build-a-bid",
+      "destination": "/build-a-bid/index.html"
+    },
+    {
       "source": "/login",
       "destination": "/login/index.html"
     },

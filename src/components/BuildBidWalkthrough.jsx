@@ -10,7 +10,7 @@
  * Submit collects the same request as Custom Request and keeps this package on the bid.
  * After it is sent, the page shows the success message and a Home button.
  * More than 4 cameras asks for a custom bid and is left out of the total.
- * The search listing for this page comes later. Until then the page is noindex.
+ * Search engines may list this page. The title and description match the sitemap.
  */
 import { useEffect, useState } from 'react';
 import axios from 'axios';
@@ -302,7 +302,6 @@ export default function BuildBidWalkthrough() {
         title={`Build a bid | ${COMPANY_NAME}`}
         description="Answer a few questions about doors, detectors, and cameras. Christian Security Services shows one system total. License ID 2622."
         path="/build-a-bid"
-        noindex
       />
       <AuthShell
         eyebrow="Your system"

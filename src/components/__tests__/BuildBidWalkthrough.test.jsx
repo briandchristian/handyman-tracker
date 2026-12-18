@@ -64,6 +64,17 @@ async function chooseSystems(user, names) {
 }
 
 describe('Build a bid walkthrough', () => {
+  test('lets search engines list the page', async () => {
+    renderPage();
+    expect(await screen.findByRole('heading', { name: 'Build a bid' })).toBeInTheDocument();
+    expect(document.querySelector('meta[name="robots"]')).toHaveAttribute('content', 'index, follow');
+    expect(document.title).toBe('Build a bid | Christian Security Services');
+    expect(document.querySelector('link[rel="canonical"]')).toHaveAttribute(
+      'href',
+      'https://www.christian-security-services.com/build-a-bid'
+    );
+  });
+
   beforeEach(() => {
     axios.get.mockResolvedValue({ data: { steps: [doors, thermostat, cameras] } });
     axios.post.mockImplementation((url, body) => {

@@ -12,7 +12,7 @@
 import { COMPANY_NAME, COMPANY_PHONE_DISPLAY } from '../constants/companyContact';
 
 export const SITE_ORIGIN = 'https://www.christian-security-services.com';
-export const CONTENT_UPDATED = '2026-12-17';
+export const CONTENT_UPDATED = '2026-12-18';
 export const LICENSE_ID = '2622';
 export const PHONE_E164 = '+1-931-279-7879';
 
@@ -169,6 +169,12 @@ export const INDEXABLE_PAGES = [
     title: 'Request a Bid | Christian Security Services',
     description:
       'Request a bid for alarm, fire, camera, or access control installation in Middle Tennessee. Christian Security Services, license ID 2622.',
+  },
+  {
+    path: '/build-a-bid',
+    title: 'Build a bid | Christian Security Services',
+    description:
+      'Answer a few questions about doors, detectors, and cameras. Christian Security Services shows one system total. License ID 2622.',
   },
   {
     path: '/service-area',

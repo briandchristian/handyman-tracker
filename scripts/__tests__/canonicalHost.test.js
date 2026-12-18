@@ -35,6 +35,7 @@ describe('canonical host routing', () => {
     expect(destinations).toEqual(
       expect.arrayContaining([
         '/bid -> /bid/index.html',
+        '/build-a-bid -> /build-a-bid/index.html',
         '/login -> /login/index.html',
         '/service-area -> /service-area/index.html',
         '/privacy-policy -> /privacy-policy/index.html',
