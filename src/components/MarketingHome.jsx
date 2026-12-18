@@ -115,6 +115,80 @@ const SERVICE_LINES = [
 
   },
 
+  {
+
+    id: 'networking',
+
+    path: '/services/networking',
+
+    title: 'Networking',
+
+    summary:
+
+      'Cabling, switches, and Wi-Fi placed so cameras, alarms, and computers stay connected.',
+
+    icon: (
+
+      <svg aria-hidden className="h-7 w-7" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+
+        <path strokeLinecap="round" strokeLinejoin="round" d="M8.288 15.038a5.25 5.25 0 017.424 0M5.106 11.856c3.807-3.808 9.98-3.808 13.788 0M1.924 8.674c5.565-5.565 14.587-5.565 20.152 0M12.53 18.22l-.53.53-.53-.53a.75.75 0 011.06 0z" />
+
+      </svg>
+
+    ),
+
+  },
+
+  {
+
+    id: 'structured-wiring',
+
+    path: '/services/structured-wiring',
+
+    title: 'Structured wiring',
+
+    summary:
+
+      'Data, phone, and TV cables pulled to the rooms you use and labeled in one closet.',
+
+    icon: (
+
+      <svg aria-hidden className="h-7 w-7" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+
+        <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 6A2.25 2.25 0 016 3.75h12A2.25 2.25 0 0120.25 6v12A2.25 2.25 0 0118 20.25H6A2.25 2.25 0 013.75 18V6z" />
+
+        <path strokeLinecap="round" strokeLinejoin="round" d="M8.25 9.75h2.25v4.5H8.25zM13.5 9.75h2.25v4.5H13.5z" />
+
+      </svg>
+
+    ),
+
+  },
+
+  {
+
+    id: 'home-automation',
+
+    path: '/services/home-automation',
+
+    title: 'Home automation',
+
+    summary:
+
+      'Lights, locks, and the thermostat on one plan with the alarm.',
+
+    icon: (
+
+      <svg aria-hidden className="h-7 w-7" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+
+        <path strokeLinecap="round" strokeLinejoin="round" d="M12 18v-5.25m0 0a6.01 6.01 0 001.5-.189m-1.5.189a6.01 6.01 0 01-1.5-.189m3.75 7.478a12.06 12.06 0 01-4.5 0m3.75 2.383a14.406 14.406 0 01-3 0M14.25 18v-.192c0-.983.658-1.823 1.508-2.316a7.5 7.5 0 10-7.517 0c.85.493 1.509 1.333 1.509 2.316V18" />
+
+      </svg>
+
+    ),
+
+  },
+
 ];
 
 
@@ -136,6 +210,9 @@ const TRUST_ITEMS = [
  * Public marketing landing at /.
 
  * Dark hero with service cards, trust signals, and repeated CTAs for phone and desktop.
+
+ * Quote buttons say Custom Request and open /bid. The path stays /bid.
+ * Build a Bid is its own entry and opens /build-a-bid.
 
  */
 
@@ -237,7 +314,19 @@ export default function MarketingHome() {
 
                 >
 
-                  Request a bid
+                  Custom Request
+
+                </Link>
+
+                <Link
+
+                  to="/build-a-bid"
+
+                  className="inline-flex justify-center items-center min-h-[48px] rounded-lg border border-white/25 bg-white/5 px-6 py-3 font-semibold text-white backdrop-blur transition hover:bg-white/10 w-full sm:w-auto"
+
+                >
+
+                  Build a Bid
 
                 </Link>
 
@@ -307,19 +396,19 @@ export default function MarketingHome() {
 
               <ul className="mt-6 flex flex-wrap gap-2 justify-start md:justify-center" aria-label="Services">
 
-                {['Burglar alarms', 'Fire alarms', 'CCTV & monitoring', 'Access control'].map(
+                {SERVICE_LINES.map(
 
-                  (title) => (
+                  (service) => (
 
                     <li
 
-                      key={title}
+                      key={service.id}
 
                       className="rounded-full border border-white/15 bg-white/5 px-3 py-2 text-sm font-medium text-slate-100 backdrop-blur"
 
                     >
 
-                      {title}
+                      {service.title}
 
                     </li>
 
@@ -415,7 +504,7 @@ export default function MarketingHome() {
 
             <p className="mt-3 text-slate-600 leading-relaxed">
 
-              From a single door contact to full-building fire and access systems — we design,
+              From a single door contact to full-building fire, access, networking, wiring, and automation — we design,
 
               install, and support solutions that fit your site and budget.
 
@@ -495,7 +584,7 @@ export default function MarketingHome() {
 
             >
 
-              Request a bid
+              Custom Request
 
             </Link>
 

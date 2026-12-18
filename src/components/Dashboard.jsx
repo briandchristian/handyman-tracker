@@ -66,6 +66,24 @@ function rowBalance(project) {
   return Math.round((bill - (paid || 0)) * 100) / 100;
 }
 
+function readFinishReport(data) {
+  const days = Array.isArray(data?.days)
+    ? data.days
+      .filter((day) => day && /^\d{4}-\d{2}-\d{2}$/.test(String(day.date || '')) && Number.isFinite(Number(day.count)))
+      .map((day) => ({ date: String(day.date), count: Number(day.count) }))
+    : [];
+  const total = Number.isFinite(Number(data?.total))
+    ? Number(data.total)
+    : days.reduce((sum, day) => sum + day.count, 0);
+  return { total, days };
+}
+
+function finishDateLabel(iso) {
+  const [year, month, day] = String(iso).split('-').map(Number);
+  if (!year || !month || !day) return iso;
+  return format(new Date(year, month - 1, day), 'MMMM d, yyyy');
+}
+
 function countNote(visible, total) {
   return visible !== total ? `${visible} of ${total}` : null;
 }
@@ -76,6 +94,8 @@ const customerColumnHeaderClass = 'sticky top-36 z-10 border-b border-gray-200 b
 export default function Dashboard() {
   const [projects, setProjects] = useState([]);
   const [bidNotices, setBidNotices] = useState([]);
+  const [finishTotal, setFinishTotal] = useState(0);
+  const [finishDays, setFinishDays] = useState([]);
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState(DEFAULT_STATUS_FILTER);
   const [search, setSearch] = useState('');
@@ -93,9 +113,10 @@ export default function Dashboard() {
   const fetchAllProjects = async () => {
     const headers = authConfig();
     try {
-      const [customerResult, orderResult] = await Promise.allSettled([
+      const [customerResult, orderResult, finishResult] = await Promise.allSettled([
         axios.get(`${API_BASE_URL}/api/customers`, headers),
         axios.get(`${API_BASE_URL}/api/subcontractor-work-orders`, headers),
+        axios.get(`${API_BASE_URL}/api/build-bid/finishes`, headers),
       ]);
       const customers = customerResult.status === 'fulfilled' && Array.isArray(customerResult.value.data)
         ? customerResult.value.data
@@ -129,6 +150,9 @@ export default function Dashboard() {
 
       setProjects(allProjects);
       setBidNotices(customers.filter((customer) => customer.heroBidUnread));
+      const finishes = finishResult.status === 'fulfilled' ? readFinishReport(finishResult.value.data) : { total: 0, days: [] };
+      setFinishTotal(finishes.total);
+      setFinishDays(finishes.days);
     } catch (err) {
       console.error('Error fetching projects:', err);
     } finally {
@@ -196,6 +220,26 @@ export default function Dashboard() {
       <div className="mb-6">
         <h1 className="text-2xl md:text-3xl font-bold text-slate-900">Dashboard</h1>
       </div>
+
+      <section aria-label="Bids finished" className="card-surface mb-4 p-4">
+        <p className="text-sm text-gray-600">Bids finished</p>
+        <p className="text-3xl font-bold text-black">{finishTotal}</p>
+        {finishDays.length ? (
+          <ul
+            aria-label="People who finished by date"
+            className="mt-3 max-h-48 space-y-1 overflow-y-auto"
+          >
+            {finishDays.map((day) => (
+              <li key={day.date} className="flex items-center justify-between gap-3 text-sm text-slate-700">
+                <span>{finishDateLabel(day.date)}</span>
+                <span>{day.count === 1 ? '1 person' : `${day.count} people`}</span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-2 text-sm text-slate-600">No one has finished a bid yet.</p>
+        )}
+      </section>
 
       {bidNotices.length > 0 && (
         <ul data-testid="hero-bid-notices" className="mb-4 space-y-2">

@@ -1359,5 +1359,44 @@ describe('Hero Request a Bid notices', () => {
     expect(updated.bids).toHaveLength(2);
     expect(updated.bids[1].name).toBe('Second job');
   });
+
+  test('stores the package the customer was shown on that bid', async () => {
+    const res = await request(app).post('/api/customer-bid').send({
+      ...heroBid,
+      email: 'package@example.com',
+      packageOffer: {
+        companyNameLine1: 'CHRISTIAN',
+        companyNameLine2: 'SECURITY',
+        companyNameLine3: 'SERVICES',
+        license: 'Tennessee Alarm Systems Contractor License #: 2622',
+        phone: '(931) 279-7879',
+        bidAmountLabel: 'Bid Amount',
+        includedHeading: "What's Included:",
+        includedItems: ['- All equipment and materials'],
+        lines: [
+          { text: 'Door contacts on the egress doors.', quantity: 2, price: 16.9, sku: 'DC-9' },
+        ],
+        total: 153.8,
+      },
+    });
+    expect(res.status).toBe(201);
+
+    const Customer = mongoose.model('Customer');
+    const customer = await Customer.findOne({ email: 'package@example.com' });
+    expect(customer.obtainedVia).toBe('hero-bid');
+    expect(customer.bids[0].name).toBe('Alarm');
+    expect(customer.bids[0].description).toBe('New system');
+    expect(customer.bids[0].quotedAmount).toBe(153.8);
+    const copy = customer.bids[0].packageCopy;
+    expect(copy.lines.map((line) => ({ text: line.text, quantity: line.quantity }))).toEqual([
+      { text: 'Door contacts on the egress doors.', quantity: 2 },
+    ]);
+    expect(copy.total).toBe(153.8);
+    expect(copy.companyName).toBe('CHRISTIAN SECURITY SERVICES');
+    expect(copy.includedItems).toEqual(['- All equipment and materials']);
+    const stored = JSON.stringify(copy);
+    expect(stored).not.toContain('DC-9');
+    expect(stored).not.toContain('16.9');
+  });
 });
 

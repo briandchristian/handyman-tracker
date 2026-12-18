@@ -7,6 +7,9 @@
  * A reimbursable equipment line uses the same pick: paid is the cost,
  * and the price is what is sold to the principal.
  * A bid line uses the description and the paid cost. The bid markup sets the customer price.
+ * Build a bid does the same: Paid is the cost, and the customer price is that cost plus 30%.
+ * A blank Paid uses Price as the cost. Every part also stores labor hours.
+ * Those hours times the company labor rate from Accounting are added to the customer price.
  * A blank bid line is filled, and a different
  * part gets another line. A part already on the bid shows that quantity
  * and is not added again. Quantity stays editable on the bid line.
@@ -30,10 +33,54 @@ export function normalizeQuickPick(input) {
   if (!price.ok) return price;
   const paid = readMoney(input?.paid, 'Paid');
   if (!paid.ok) return paid;
+  const laborHours = readMoney(input?.laborHours, 'Labor hours');
+  if (!laborHours.ok) return laborHours;
   return {
     ok: true,
-    value: { description, sku, price: price.value, paid: paid.value },
+    value: {
+      description,
+      sku,
+      price: price.value,
+      paid: paid.value,
+      laborHours: laborHours.value == null ? 0 : laborHours.value,
+    },
   };
+}
+
+function storedMoney(value) {
+  if (value === '' || value == null) return null;
+  const amount = Number(value);
+  if (!Number.isFinite(amount) || amount < 0) return null;
+  return amount;
+}
+
+/** Paid is the cost. When Paid is blank, Price is the cost. */
+export function quickPickCost(pick) {
+  const paid = storedMoney(pick?.paid);
+  if (paid != null) return paid;
+  return storedMoney(pick?.price);
+}
+
+/** What the customer pays for the part before labor: the cost plus 30%. */
+export function quickPickCustomerPrice(pick) {
+  const cost = quickPickCost(pick);
+  if (cost == null) return null;
+  return priceFromPaid(cost);
+}
+
+/** Labor hours on the part times the company labor rate from Accounting. */
+export function quickPickLaborCharge(pick, laborRate) {
+  const hours = storedMoney(pick?.laborHours);
+  const rate = storedMoney(laborRate);
+  if (hours == null || rate == null) return 0;
+  return Math.round(hours * rate * 100) / 100;
+}
+
+/** Customer price plus labor. Null when the part has no cost. */
+export function quickPickCharge(pick, laborRate) {
+  const materials = quickPickCustomerPrice(pick);
+  if (materials == null) return null;
+  return Math.round((materials + quickPickLaborCharge(pick, laborRate)) * 100) / 100;
 }
 
 function readMoney(value, label) {

@@ -370,5 +370,33 @@ describe('Dashboard Component', () => {
     });
     expect(screen.queryByRole('link', { name: 'New Customer Bid!' })).not.toBeInTheDocument();
   });
+
+  test('lists each date and how many people finished a bid', async () => {
+    axios.get.mockImplementation((url) => {
+      if (String(url).includes('/api/build-bid/finishes')) {
+        return Promise.resolve({
+          data: {
+            total: 4,
+            days: [
+              { date: '2026-12-17', count: 3 },
+              { date: '2026-12-16', count: 1 },
+            ],
+          },
+        });
+      }
+      return Promise.resolve({ data: mockCustomers });
+    });
+
+    await renderDashboard();
+
+    const panel = screen.getByRole('region', { name: 'Bids finished' });
+    expect(within(panel).getByText('4')).toBeInTheDocument();
+    const list = within(panel).getByRole('list', { name: 'People who finished by date' });
+    expect(list).toHaveClass('overflow-y-auto');
+    expect(within(list).getByText('December 17, 2026')).toBeInTheDocument();
+    expect(within(list).getByText('3 people')).toBeInTheDocument();
+    expect(within(list).getByText('December 16, 2026')).toBeInTheDocument();
+    expect(within(list).getByText('1 person')).toBeInTheDocument();
+  });
 });
 

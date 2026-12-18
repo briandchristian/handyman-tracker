@@ -12,7 +12,7 @@
 import { COMPANY_NAME, COMPANY_PHONE_DISPLAY } from '../constants/companyContact';
 
 export const SITE_ORIGIN = 'https://www.christian-security-services.com';
-export const CONTENT_UPDATED = '2026-10-23';
+export const CONTENT_UPDATED = '2026-12-17';
 export const LICENSE_ID = '2622';
 export const PHONE_E164 = '+1-931-279-7879';
 
@@ -107,6 +107,51 @@ export const SERVICES = [
     paragraphs: [
       'Access control replaces shared keys on the doors that need a record of who entered. We install readers, locks or strikes, and credentials for offices, churches, clinics, and retail back rooms. The system can cover one employee entrance or several doors with schedules.',
       'Tell us which doors should lock on a schedule, which need a buzzer, and whether you want the access system connected to the alarm. We include that in the bid.',
+      'Installation is by Christian Security Services, Tennessee alarm contracting company ID 2622, throughout the service area from Waynesboro and Hohenwald to Shelbyville, Franklin, and Nashville.',
+    ],
+  },
+  {
+    slug: 'networking',
+    path: '/services/networking',
+    cardTitle: 'Networking',
+    h1: 'Network installation',
+    title: 'Network Installation | Christian Security Services',
+    description:
+      'Network cabling, switches, and Wi-Fi for homes and businesses across Middle Tennessee. Licensed alarm contractor ID 2622. Request a bid or call (931) 279-7879.',
+    lead: 'Wired and wireless networks planned for the cameras, alarms, and computers already in the building.',
+    paragraphs: [
+      'A network should carry the cameras, the alarm communicator, and the office or house computers without dropping the video when someone streams. We install cabling, switches, and wireless access points for homes, churches, offices, and shops, and we place them where the signal and the wire actually reach.',
+      'The bid names the drops, the closet or rack, and whether the system stands alone or ties into cameras and the alarm. If wiring is already in the walls, say so when you request a quote and we will inspect what can stay.',
+      'Christian Security Services is Tennessee alarm contracting company ID 2622. We install across the Middle Tennessee towns listed on our service area page, from Selmer and Savannah north through Columbia to Franklin and Nashville.',
+    ],
+  },
+  {
+    slug: 'structured-wiring',
+    path: '/services/structured-wiring',
+    cardTitle: 'Structured wiring',
+    h1: 'Structured wiring',
+    title: 'Structured Wiring | Christian Security Services',
+    description:
+      'Structured low-voltage wiring for data, phone, and TV in Middle Tennessee homes and businesses. Licensed alarm contractor ID 2622. Request a bid.',
+    lead: 'Cables pulled to the rooms you will actually use, labeled in the closet, so cameras, phones, and TVs have a home later.',
+    paragraphs: [
+      'Structured wiring is the cable in the walls: data, phone, and TV runs brought back to one panel or closet. New houses, remodels, churches, and shops are easier to finish when those runs are in place before the drywall closes. We pull, terminate, and label the cables, and we leave a path for the next device.',
+      'The bid names which rooms get a drop, what cable type, and where the panel sits. Bring drawings or photos with the bid request if you have them. We walk the site when the walls are open and when they are not.',
+      'The same licensed team handles burglar, camera, and access projects, so a building that needs wiring and a security system can be bid together. License ID 2622.',
+    ],
+  },
+  {
+    slug: 'home-automation',
+    path: '/services/home-automation',
+    cardTitle: 'Home automation',
+    h1: 'Home automation',
+    title: 'Home Automation | Christian Security Services',
+    description:
+      'Lighting, locks, and thermostat control for Middle Tennessee homes, tied to the alarm when you want one system. Licensed alarm contractor ID 2622. Request a bid.',
+    lead: 'Lights, locks, and the thermostat working from the same plan as the alarm, instead of a pile of apps that do not talk.',
+    paragraphs: [
+      'Home automation covers the devices you want on a schedule or a scene: lights, locks, a thermostat, and the keypad or phone that runs them. We lay that out for houses and for the small offices that want the same control, and we connect it to the alarm when arming the system should also set the lights and the locks.',
+      'Tell us which rooms should follow a schedule, which doors should lock when the alarm arms, and whether you already have switches or a thermostat you want to keep. We include that in the bid.',
       'Installation is by Christian Security Services, Tennessee alarm contracting company ID 2622, throughout the service area from Waynesboro and Hohenwald to Shelbyville, Franklin, and Nashville.',
     ],
   },
@@ -206,7 +251,15 @@ export function buildLocalBusinessJsonLd() {
       addressRegion: 'TN',
       addressCountry: 'US',
     })),
-    knowsAbout: ['Burglar alarms', 'Fire alarms', 'CCTV', 'Access control'],
+    knowsAbout: [
+      'Burglar alarms',
+      'Fire alarms',
+      'CCTV',
+      'Access control',
+      'Networking',
+      'Structured wiring',
+      'Home automation',
+    ],
   };
 }
 

@@ -108,6 +108,26 @@ describe('buildBidAlertMessage', () => {
     const message = buildBidAlertMessage({ ...bid, address: '  ' });
     expect(message.text).toContain('(not provided)');
   });
+
+  test('includes the package the customer was shown and leaves part prices out', () => {
+    const message = buildBidAlertMessage({
+      ...bid,
+      packageOffer: {
+        lines: [{ text: 'Door contacts on the egress doors.', quantity: 2, sku: 'DC-9' }],
+        total: 153.8,
+        bidAmountLabel: 'Bid Amount',
+        includedHeading: "What's Included:",
+        includedItems: ['- All equipment and materials'],
+      },
+    });
+
+    expect(message.text).toContain('Given to the customer');
+    expect(message.text).toContain('2 Door contacts on the egress doors.');
+    expect(message.text).toContain('Bid Amount $153.80');
+    expect(message.text).toContain('This price is only an estimate and is subject to change.');
+    expect(message.text).toContain("- All equipment and materials");
+    expect(message.text).not.toContain('DC-9');
+  });
 });
 
 describe('bidAlertSentRecord', () => {

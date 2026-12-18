@@ -46,6 +46,7 @@ export function registerQuickPickRoutes(app) {
         sku: checked.value.sku,
         price: checked.value.price,
         paid: checked.value.paid,
+        laborHours: checked.value.laborHours,
         updatedAt: new Date(),
       }, { new: true });
       res.json(saved);
@@ -63,6 +64,7 @@ export function registerQuickPickRoutes(app) {
         sku,
         price: checked.value.price,
         paid: checked.value.paid,
+        laborHours: checked.value.laborHours,
         updatedAt: new Date(),
       };
       if (existing) {

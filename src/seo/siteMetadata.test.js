@@ -53,6 +53,9 @@ describe('public search metadata', () => {
         `${SITE_ORIGIN}/services/fire-alarms`,
         `${SITE_ORIGIN}/services/cctv`,
         `${SITE_ORIGIN}/services/access-control`,
+        `${SITE_ORIGIN}/services/networking`,
+        `${SITE_ORIGIN}/services/structured-wiring`,
+        `${SITE_ORIGIN}/services/home-automation`,
         `${SITE_ORIGIN}/privacy-policy`,
       ])
     );

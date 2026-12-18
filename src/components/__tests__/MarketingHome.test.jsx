@@ -34,9 +34,14 @@ describe('MarketingHome', () => {
 
 
 
-    const bidCtas = screen.getAllByRole('link', { name: /request a bid/i });
+    const customRequestLinks = screen.getAllByRole('link', { name: /^custom request$/i });
 
-    expect(bidCtas.some((el) => el.getAttribute('href') === '/bid')).toBe(true);
+    expect(customRequestLinks.length).toBeGreaterThanOrEqual(2);
+    expect(customRequestLinks.every((el) => el.getAttribute('href') === '/bid')).toBe(true);
+    const buildBidLinks = screen.getAllByRole('link', { name: /^build a bid$/i });
+    expect(buildBidLinks.length).toBeGreaterThanOrEqual(2);
+    expect(buildBidLinks.every((el) => el.getAttribute('href') === '/build-a-bid')).toBe(true);
+    expect(screen.queryByRole('link', { name: /request a bid/i })).not.toBeInTheDocument();
 
 
 
@@ -53,6 +58,11 @@ describe('MarketingHome', () => {
     expect(screen.getAllByText(/2622 Alarm Contracting Company/i).length).toBeGreaterThan(0);
 
     expect(screen.getAllByText('Burglar alarms').length).toBeGreaterThan(0);
+    const heroServices = screen.getByRole('list', { name: 'Services' });
+    expect(heroServices).toHaveTextContent('Networking');
+    expect(heroServices).toHaveTextContent('Structured wiring');
+    expect(heroServices).toHaveTextContent('Home automation');
+    expect(heroServices).toHaveTextContent('Access control');
     expect(screen.getByRole('link', { name: /Burglar alarms/i })).toHaveClass('border-emerald-200', 'shadow-md');
 
     expect(screen.getAllByText('Fire alarms').length).toBeGreaterThan(0);
@@ -89,7 +99,7 @@ describe('MarketingHome', () => {
 
 
 
-  test('highlights all four core service lines with a dedicated services section', () => {
+  test('highlights each install line, including networking, wiring, and automation', () => {
 
     render(
 
@@ -114,6 +124,9 @@ describe('MarketingHome', () => {
     expect(
       screen.getByRole('heading', { name: /^access control$/i })
     ).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /^networking$/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /^structured wiring$/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /^home automation$/i })).toBeInTheDocument();
 
   });
 

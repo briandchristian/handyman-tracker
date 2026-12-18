@@ -77,6 +77,7 @@
       (function () {
         if (location.port !== '5173' && location.port !== '5174') return;
         var notice = document.getElementById('boot-notice');
+        var reportedError = '';
         function show(message, includeHttpLink) {
           if (!notice || window.__appStarted) return;
           notice.textContent = '';
@@ -104,13 +105,15 @@
           notice.appendChild(box);
         }
         window.addEventListener('error', function (event) {
-          show((event && event.message) || 'The login script failed.', location.port === '5173');
+          reportedError = (event && event.message) || 'The login script failed.';
+          show(reportedError, location.port === '5173');
         });
         window.setTimeout(function () {
           if (window.__appStarted) {
             if (notice) notice.remove();
             return;
           }
+          if (reportedError) return;
           show(
             location.port === '5174'
               ? 'The login script has not finished loading.'

@@ -186,6 +186,21 @@ const customerSchema = new mongoose.Schema({
     }],
     notes: { type: String, default: '' },
     planId: { type: String, default: '' },
+    // The package page the customer saw on Build a Bid. Part prices stay off this copy.
+    packageCopy: {
+      companyName: { type: String, default: '' },
+      license: { type: String, default: '' },
+      phone: { type: String, default: '' },
+      bidAmountLabel: { type: String, default: '' },
+      includedHeading: { type: String, default: '' },
+      includedItems: [{ type: String }],
+      lines: [{
+        text: { type: String, default: '' },
+        quantity: { type: Number, default: 0 },
+        _id: false,
+      }],
+      total: { type: Number, default: 0 },
+    },
     archivedAt: Date,
     createdAt: { type: Date, default: Date.now },
   }],
@@ -472,10 +487,49 @@ const quickPickSchema = new mongoose.Schema({
   sku: { type: String, default: '', trim: true },
   price: { type: Number, default: null },
   paid: { type: Number, default: null },
+  laborHours: { type: Number, default: 0 },
   sortOrder: Number,
   updatedAt: { type: Date, default: Date.now },
 });
 export const QuickPick = mongoose.model('QuickPick', quickPickSchema);
+
+// One question on the public build-a-bid walkthrough.
+// Linked quick picks are one priced unit. quickPickId stays the first of that list.
+const buildBidStepSchema = new mongoose.Schema({
+  key: { type: String, unique: true, sparse: true },
+  question: { type: String, default: '', trim: true },
+  explanation: { type: String, default: '', trim: true },
+  line: { type: String, default: '', trim: true },
+  answer: { type: String, enum: ['count', 'yes-no'], default: 'count' },
+  max: { type: Number, default: null },
+  cameras: { type: Boolean, default: false },
+  system: { type: String, default: 'burglar' },
+  quickPickId: { type: mongoose.Schema.Types.ObjectId, ref: 'QuickPick', default: null },
+  quickPickIds: [{ type: mongoose.Schema.Types.ObjectId, ref: 'QuickPick' }],
+  sortOrder: Number,
+  updatedAt: { type: Date, default: Date.now },
+});
+export const BuildBidStep = mongoose.model('BuildBidStep', buildBidStepSchema);
+
+// Categories the customer can choose, and which of those are offered.
+const buildBidSettingsSchema = new mongoose.Schema({
+  key: { type: String, unique: true, default: 'build-bid' },
+  categories: [{
+    id: { type: String, required: true },
+    label: { type: String, required: true },
+    _id: false,
+  }],
+  systems: [{ type: String }],
+});
+export const BUILD_BID_SETTINGS_KEY = 'build-bid';
+export const BuildBidSettings = mongoose.model('BuildBidSettings', buildBidSettingsSchema);
+
+// One person who opened the package offer. The visitor id is the analytics cookie.
+const buildBidFinishSchema = new mongoose.Schema({
+  visitor: { type: String, required: true, unique: true },
+  finishedOn: { type: String, required: true },
+});
+export const BuildBidFinish = mongoose.model('BuildBidFinish', buildBidFinishSchema);
 
 // Brinks dealer price sheet. Separate from quick picks; import replaces the whole list.
 const brinksPriceItemSchema = new mongoose.Schema({

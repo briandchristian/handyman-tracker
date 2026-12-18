@@ -202,6 +202,35 @@ describe('CustomerDetail', () => {
     expect(await screen.findByText('Obtained from the Request a Bid page')).toBeInTheDocument();
   });
 
+  test('shows the package copy on the customer bid from Build a Bid', async () => {
+    axios.get.mockResolvedValue({
+      data: {
+        ...customer,
+        obtainedVia: 'hero-bid',
+        bids: [{
+          ...customer.bids[0],
+          packageCopy: {
+            lines: [{ text: 'Door contacts on the egress doors.', quantity: 2 }],
+            total: 153.8,
+            bidAmountLabel: 'Bid Amount',
+            includedHeading: "What's Included:",
+            includedItems: ['- All equipment and materials'],
+          },
+        }],
+      },
+    });
+    await renderPage();
+
+    expect(await screen.findByText('Obtained from the Request a Bid page')).toBeInTheDocument();
+    const bid = await screen.findByTestId('bid-row-b1');
+    expect(within(bid).getByText('Given to the customer')).toBeInTheDocument();
+    expect(within(bid).getByText('2 Door contacts on the egress doors.')).toBeInTheDocument();
+    expect(within(bid).getByText('Bid Amount $153.80')).toBeInTheDocument();
+    expect(within(bid).getByText('This price is only an estimate and is subject to change.')).toBeInTheDocument();
+    expect(within(bid).getByText('- All equipment and materials')).toBeInTheDocument();
+    expect(within(bid).queryByText('DC-9')).not.toBeInTheDocument();
+  });
+
   test('saves edited email and phone, including a cleared email', async () => {
     axios.put.mockResolvedValue({ data: customer });
     await renderPage();

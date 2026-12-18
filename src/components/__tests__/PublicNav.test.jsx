@@ -1,6 +1,6 @@
 /**
  * Sticky public header for /, /bid, and /login — compact branding and
- * one-tap navigation so phone visitors never hunt for Home / Bid / Sign in.
+ * one-tap navigation so phone visitors never hunt for Home / Custom Request / Sign in.
  */
 
 import { render, screen } from '@testing-library/react';
@@ -9,7 +9,7 @@ import PublicNav from '../PublicNav';
 import { COMPANY_PHONE_TEL } from '../../constants/companyContact';
 
 describe('PublicNav', () => {
-  test('renders sticky nav with Home, Bid, Sign in, and a tel: Call link', () => {
+  test('renders sticky nav with Home, Custom Request, Sign in, and a tel: Call link', () => {
     const { container } = render(
       <MemoryRouter>
         <PublicNav />
@@ -19,7 +19,9 @@ describe('PublicNav', () => {
     const nav = screen.getByTestId('public-nav');
     expect(nav).toHaveClass('sticky');
     expect(screen.getByRole('link', { name: /^home$/i })).toHaveAttribute('href', '/');
-    expect(screen.getByRole('link', { name: /^bid$/i })).toHaveAttribute('href', '/bid');
+    expect(screen.getByRole('link', { name: /^custom request$/i })).toHaveAttribute('href', '/bid');
+    expect(screen.getByRole('link', { name: /^build a bid$/i })).toHaveAttribute('href', '/build-a-bid');
+    expect(screen.queryByRole('link', { name: /^bid$/i })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: /^sign in$/i })).toHaveAttribute('href', '/login');
     const callLinks = screen.getAllByRole('link', { name: /call/i });
     expect(callLinks.every((el) => el.getAttribute('href') === COMPANY_PHONE_TEL)).toBe(

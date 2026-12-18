@@ -3,6 +3,7 @@ import { useState } from 'react';
 import Login from './components/Login';
 import MarketingHome from './components/MarketingHome';
 import RequestBid from './components/RequestBid';
+import BuildBidWalkthrough from './components/BuildBidWalkthrough';
 import Dashboard from './components/Dashboard';
 import Customers from './components/Customers';
 import CustomerDetail from './components/CustomerDetail';
@@ -62,6 +63,7 @@ function App() {
       <Routes>
         <Route path="/" element={<MarketingHome />} />
         <Route path="/bid" element={<RequestBid />} />
+        <Route path="/build-a-bid" element={<BuildBidWalkthrough />} />
         <Route path="/service-area" element={<ServiceArea />} />
         <Route path="/services/:slug" element={<ServiceDetail />} />
         <Route path="/login" element={<Login setToken={setToken} />} />

@@ -69,7 +69,7 @@ describe('Login Component', () => {
       expect(screen.queryByText('Request a Bid')).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: /submit bid request/i })).not.toBeInTheDocument();
       expect(screen.getByTestId('public-nav')).toBeInTheDocument();
-      expect(screen.getByRole('link', { name: /^bid$/i })).toHaveAttribute('href', '/bid');
+      expect(screen.getByRole('link', { name: /^custom request$/i })).toHaveAttribute('href', '/bid');
     });
 
     test('should show registration toggle button after opening staff sign in', async () => {

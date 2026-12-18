@@ -20,6 +20,7 @@ import nodemailer from 'nodemailer';
 import {
   parseRecipientEmails,
 } from '../../src/utils/bidAlertRecipients.js';
+import { BUILD_BID_PRICE_DISCLAIMER, customerPackageCopy } from '../../src/utils/buildBid.js';
 
 export { MAX_BID_ALERT_RECIPIENTS, parseRecipientEmails } from '../../src/utils/bidAlertRecipients.js';
 
@@ -80,6 +81,22 @@ function oneLine(value, fallback) {
   return (text || fallback).slice(0, 120);
 }
 
+function packageLines(offer) {
+  const copy = customerPackageCopy(offer);
+  if (!copy) return [];
+  const amount = copy.total.toLocaleString('en-US', { style: 'currency', currency: 'USD' });
+  const lines = [
+    '',
+    'Given to the customer:',
+    ...copy.lines.map((line) => `${line.quantity} ${line.text}`),
+    `${copy.bidAmountLabel} ${amount}`,
+    BUILD_BID_PRICE_DISCLAIMER,
+  ];
+  if (copy.includedHeading) lines.push(copy.includedHeading);
+  lines.push(...copy.includedItems);
+  return lines;
+}
+
 /** Plain-text alert. The subject is a single line so a bid cannot inject headers. */
 export function buildBidAlertMessage(bid = {}) {
   const name = oneLine(bid.name, 'Unknown');
@@ -96,6 +113,7 @@ export function buildBidAlertMessage(bid = {}) {
     '',
     'Description:',
     trimmed(bid.projectDescription),
+    ...packageLines(bid.packageOffer),
   ].join('\n');
 
   return {

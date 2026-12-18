@@ -53,6 +53,18 @@
       "destination": "/services/access-control/index.html"
     },
     {
+      "source": "/services/networking",
+      "destination": "/services/networking/index.html"
+    },
+    {
+      "source": "/services/structured-wiring",
+      "destination": "/services/structured-wiring/index.html"
+    },
+    {
+      "source": "/services/home-automation",
+      "destination": "/services/home-automation/index.html"
+    },
+    {
       "source": "/dashboard",
       "destination": "/index.html"
     },

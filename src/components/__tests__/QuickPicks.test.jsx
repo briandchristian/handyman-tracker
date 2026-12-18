@@ -49,7 +49,280 @@ describe('QuickPicks page', () => {
     localStorage.setItem('token', 'test-token');
     clearSectionToggles();
     jest.clearAllMocks();
-    axios.get.mockResolvedValue({ data: { quickPicks: [contact, relay] } });
+    axios.get.mockImplementation((url) => {
+      if (String(url).includes('/api/settings/company-labor')) {
+        return Promise.resolve({ data: { customerLaborRate: 120 } });
+      }
+      return Promise.resolve({ data: { quickPicks: [contact, relay] } });
+    });
+  });
+
+  test('edits a build-a-bid question and attaches a quick pick', async () => {
+    const user = userEvent.setup();
+    const doorStep = {
+      _id: 'step-doors',
+      id: 'step-doors',
+      question: 'How many doors do you have?',
+      explanation: 'These are the egress doors in the building.',
+      line: 'Door contacts on the egress doors.',
+      answer: 'count',
+      max: null,
+      cameras: false,
+      quickPickId: '',
+      sortOrder: 0,
+    };
+    const cameraStep = {
+      _id: 'step-cameras',
+      id: 'step-cameras',
+      question: 'How many cameras do you need?',
+      explanation: 'Up to 4 cameras. More than 4 needs a custom bid.',
+      line: 'Cameras covering the doors and approaches.',
+      answer: 'count',
+      max: 4,
+      cameras: true,
+      quickPickId: '',
+      sortOrder: 1,
+    };
+    axios.get.mockImplementation((url) => {
+      const path = String(url);
+      if (path.includes('/api/build-bid-steps')) return Promise.resolve({ data: { steps: [doorStep, cameraStep] } });
+      if (path.includes('/api/inventory')) return Promise.resolve({ data: [] });
+      if (path.includes('/api/brinks-price-list')) return Promise.resolve({ data: { items: [] } });
+      if (path.includes('/api/settings/company-labor')) return Promise.resolve({ data: { customerLaborRate: 120 } });
+      return Promise.resolve({
+        data: {
+          quickPicks: [
+            { ...contact, laborHours: 0.5 },
+            { ...relay, laborHours: 0.25 },
+          ],
+        },
+      });
+    });
+    axios.put.mockImplementation((_url, body) => Promise.resolve({
+      data: { ...doorStep, ...body, _id: 'step-doors', id: 'step-doors' },
+    }));
+    axios.post.mockResolvedValue({
+      data: {
+        _id: 'step-keypad',
+        id: 'step-keypad',
+        question: 'How many keypads do you need?',
+        explanation: 'One keypad by the door you use most.',
+        line: 'Keypad by the main door.',
+        answer: 'count',
+        max: null,
+        cameras: false,
+        quickPickId: '',
+        sortOrder: 2,
+      },
+    });
+
+    renderPage();
+    expect(await screen.findByRole('button', { name: 'Build a bid' })).toHaveAttribute('aria-expanded', 'false');
+    await openSection('Build a bid');
+
+    const choice = await screen.findByRole('group', { name: 'System choice' });
+    const doors = await screen.findByRole('article', { name: 'How many doors do you have?' });
+    expect(choice.compareDocumentPosition(doors) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(choice).getByRole('checkbox', { name: 'Burglar alarm' })).toBeChecked();
+    expect(within(choice).getByRole('checkbox', { name: 'Cameras' })).toBeChecked();
+    expect(within(choice).getByRole('checkbox', { name: 'Access Control' })).toBeChecked();
+    expect(within(choice).getByLabelText('Category burglar')).toHaveClass('w-48');
+    expect(screen.getByLabelText('New category')).toHaveClass('w-48');
+    const choiceCard = choice.closest('section');
+    expect(choiceCard).toHaveClass('rounded-2xl', 'border-emerald-200', 'bg-white', 'p-4', 'shadow-md');
+    expect(choiceCard).not.toHaveClass('max-w-sm');
+    expect(choiceCard.className).toBe(doors.className);
+    await user.click(within(choice).getByRole('checkbox', { name: 'Access Control' }));
+    await user.click(screen.getByRole('button', { name: 'Save systems' }));
+    await waitFor(() => {
+      expect(axios.put).toHaveBeenCalledWith(
+        expect.stringContaining('/api/build-bid-steps/systems'),
+        {
+          systems: ['burglar', 'cameras'],
+          categories: [
+            { id: 'burglar', label: 'Burglar alarm' },
+            { id: 'cameras', label: 'Cameras' },
+            { id: 'access', label: 'Access Control' },
+          ],
+        },
+        expect.any(Object)
+      );
+    });
+    expect(within(doors).getByRole('heading', { name: 'How many doors do you have?' })).toBeInTheDocument();
+    expect(within(doors).getByText('Door contacts on the egress doors.')).toBeInTheDocument();
+    expect(within(doors).getByText('Burglar alarm')).toBeInTheDocument();
+    expect(within(doors).getByText('Quoted')).toBeInTheDocument();
+    expect(within(doors).queryByLabelText('Question step-doors')).not.toBeInTheDocument();
+
+    const camera = screen.getByRole('article', { name: 'How many cameras do you need?' });
+    expect(within(camera).getByText('Cameras')).toBeInTheDocument();
+    expect(within(doors).getByLabelText('System step-doors')).toHaveValue('burglar');
+    await user.selectOptions(within(doors).getByLabelText('System step-doors'), 'access');
+    await waitFor(() => {
+      expect(axios.put).toHaveBeenCalledWith(
+        expect.stringContaining('/api/build-bid-steps/step-doors'),
+        expect.objectContaining({
+          question: 'How many doors do you have?',
+          system: 'access',
+        }),
+        expect.any(Object)
+      );
+    });
+    expect(within(camera).getByText('Maximum 4')).toBeInTheDocument();
+    expect(within(camera).getByText('More than 4 cameras needs a custom bid.')).toBeInTheDocument();
+
+    await user.click(within(doors).getByRole('button', { name: 'Edit' }));
+    expect(within(doors).getByLabelText('Question step-doors')).toHaveValue('How many doors do you have?');
+    expect(within(doors).getByLabelText('Explanation step-doors')).toHaveValue('These are the egress doors in the building.');
+    expect(within(doors).getByLabelText('Sentence step-doors')).toHaveValue('Door contacts on the egress doors.');
+    expect(within(doors).getByRole('group', { name: 'Link parts' })).toBeInTheDocument();
+    await user.click(within(doors).getByRole('checkbox', { name: 'Link Door contact step-doors' }));
+    await user.click(within(doors).getByRole('checkbox', { name: 'Link Relay step-doors' }));
+    expect(within(doors).getByText('Door contact · Qty 1 · Cost $13.92 · Price $18.10 · 0.5 hr · Labor $60.00 · $78.10')).toBeInTheDocument();
+    expect(within(doors).getByText('Relay · Qty 1 · Cost $3.00 · Price $3.90 · 0.25 hr · Labor $30.00 · $33.90')).toBeInTheDocument();
+    expect(within(doors).getByText('Unit $112.00')).toBeInTheDocument();
+    expect(within(doors).getByText('Quoted').parentElement).toHaveTextContent('$112.00');
+    expect(within(doors).getByText('Quoted').parentElement).toHaveTextContent('Lines $22.00');
+    expect(within(doors).getByText('Est. hours 0.75 · Labor $90.00')).toBeInTheDocument();
+    await user.click(within(doors).getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => {
+      expect(axios.put).toHaveBeenCalledWith(
+        expect.stringContaining('/api/build-bid-steps/step-doors'),
+        expect.objectContaining({
+          question: 'How many doors do you have?',
+          quickPickId: 'qp1',
+          quickPickIds: ['qp1', 'qp2'],
+          answer: 'count',
+          system: 'access',
+        }),
+        expect.any(Object)
+      );
+    });
+
+    fireEvent.change(screen.getByLabelText('New build-a-bid question'), {
+      target: { value: 'How many keypads do you need?' },
+    });
+    fireEvent.change(screen.getByLabelText('New build-a-bid explanation'), {
+      target: { value: 'One keypad by the door you use most.' },
+    });
+    fireEvent.change(screen.getByLabelText('New build-a-bid sentence'), {
+      target: { value: 'Keypad by the main door.' },
+    });
+    await user.click(screen.getByRole('button', { name: 'Add question' }));
+
+    await waitFor(() => {
+      expect(axios.post).toHaveBeenCalledWith(
+        expect.stringContaining('/api/build-bid-steps'),
+        expect.objectContaining({ question: 'How many keypads do you need?', answer: 'count' }),
+        expect.any(Object)
+      );
+    });
+    expect(await screen.findByRole('heading', { name: 'How many keypads do you need?' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('Question step-keypad')).not.toBeInTheDocument();
+  });
+
+  test('adds, renames, and removes a build-a-bid category', async () => {
+    const user = userEvent.setup();
+    axios.get.mockImplementation((url) => {
+      if (String(url).includes('/api/build-bid-steps')) return Promise.resolve({ data: { steps: [] } });
+      if (String(url).includes('/api/settings/company-labor')) {
+        return Promise.resolve({ data: { customerLaborRate: 120 } });
+      }
+      return Promise.resolve({ data: { quickPicks: [] } });
+    });
+    axios.put.mockResolvedValue({ data: {} });
+
+    renderPage();
+    await openSection('Build a bid');
+    const choice = await screen.findByRole('group', { name: 'System choice' });
+    fireEvent.change(within(choice).getByLabelText('Category burglar'), { target: { value: 'Intrusion' } });
+    fireEvent.change(screen.getByLabelText('New category'), { target: { value: 'Fire alarm' } });
+    await user.click(screen.getByRole('button', { name: 'Add category' }));
+    expect(within(choice).getByRole('checkbox', { name: 'Fire alarm' })).toBeChecked();
+    await user.click(within(choice).getByRole('button', { name: 'Remove Access Control' }));
+    await user.click(screen.getByRole('button', { name: 'Save systems' }));
+
+    await waitFor(() => {
+      expect(axios.put).toHaveBeenCalledWith(
+        expect.stringContaining('/api/build-bid-steps/systems'),
+        {
+          categories: [
+            { id: 'burglar', label: 'Intrusion' },
+            { id: 'cameras', label: 'Cameras' },
+            { id: 'fire-alarm', label: 'Fire alarm' },
+          ],
+          systems: ['burglar', 'cameras', 'fire-alarm'],
+        },
+        expect.any(Object)
+      );
+    });
+  });
+
+  test('drags a saved build-a-bid question above another', async () => {
+    axios.get.mockImplementation((url) => {
+      const path = String(url);
+      if (path.includes('/api/build-bid-steps')) {
+        return Promise.resolve({
+          data: {
+            steps: [
+              {
+                _id: 'step-doors',
+                id: 'step-doors',
+                question: 'How many doors do you have?',
+                explanation: 'These are the egress doors in the building.',
+                line: 'Door contacts on the egress doors.',
+                answer: 'count',
+                system: 'burglar',
+                sortOrder: 0,
+              },
+              {
+                _id: 'step-cameras',
+                id: 'step-cameras',
+                question: 'How many cameras do you need?',
+                explanation: 'Up to 4 cameras.',
+                line: 'Cameras covering the doors and approaches.',
+                answer: 'count',
+                cameras: true,
+                system: 'cameras',
+                sortOrder: 1,
+              },
+            ],
+          },
+        });
+      }
+      if (path.includes('/api/inventory')) return Promise.resolve({ data: [] });
+      if (path.includes('/api/brinks-price-list')) return Promise.resolve({ data: { items: [] } });
+      if (path.includes('/api/settings/company-labor')) return Promise.resolve({ data: { customerLaborRate: 120 } });
+      return Promise.resolve({ data: { quickPicks: [contact, relay] } });
+    });
+    axios.put.mockResolvedValue({ data: {} });
+    renderPage();
+    await openSection('Build a bid');
+    await screen.findByRole('heading', { name: 'How many doors do you have?' });
+    const list = screen.getByRole('list', { name: 'Build a bid questions' });
+    const rows = within(list).getAllByRole('listitem');
+    expect(within(rows[0]).getByRole('heading', { name: 'How many doors do you have?' })).toBeInTheDocument();
+    const dataTransfer = {
+      data: {},
+      setData(type, value) { this.data[type] = value; },
+      getData(type) { return this.data[type] || ''; },
+    };
+    rows[0].getBoundingClientRect = () => ({
+      top: 0, left: 0, bottom: 48, right: 320, width: 320, height: 48, x: 0, y: 0, toJSON() { return {}; },
+    });
+    fireEvent.dragStart(rows[1], { dataTransfer });
+    fireEvent.dragOver(rows[0], { dataTransfer, clientY: 8 });
+    fireEvent.drop(rows[0], { dataTransfer, clientY: 8 });
+    await waitFor(() => {
+      expect(axios.put).toHaveBeenCalledWith(
+        expect.stringContaining('/api/build-bid-steps/order'),
+        { ids: ['step-cameras', 'step-doors'] },
+        expect.any(Object)
+      );
+    });
+    const next = within(await screen.findByRole('list', { name: 'Build a bid questions' })).getAllByRole('listitem');
+    expect(within(next[0]).getByRole('heading', { name: 'How many cameras do you need?' })).toBeInTheDocument();
   });
 
   test('loads the shared list with each part ready to adjust', async () => {
@@ -70,6 +343,12 @@ describe('QuickPicks page', () => {
     expect(screen.getByLabelText('SKU for Door contact')).toHaveValue('DC-1');
     expect(screen.getByLabelText('Price for Door contact')).toHaveValue(32.5);
     expect(screen.getByLabelText('Paid for Door contact')).toHaveValue(13.92);
+    expect(screen.getByLabelText('Labor hours for Door contact')).toHaveValue(null);
+    const doorRow = screen.getByLabelText('Description for Door contact').closest('li');
+    expect(within(doorRow).getByText('Customer $18.10 · Labor $0.00')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Labor hours for Door contact'), { target: { value: '1' } });
+    expect(within(doorRow).getByText('Customer $18.10 · Labor $120.00')).toBeInTheDocument();
+    expect(within(screen.getByLabelText('Description for Relay').closest('li')).getByText('Customer $3.90 · Labor $0.00')).toBeInTheDocument();
     expect(screen.getByLabelText('Description for Relay')).toHaveValue('Relay');
     const door = screen.getByLabelText('Description for Door contact').closest('li');
     expect(within(door).getByRole('button', { name: 'Save' })).toHaveTextContent('Save');
@@ -108,7 +387,7 @@ describe('QuickPicks page', () => {
     await waitFor(() => {
       expect(axios.put).toHaveBeenCalledWith(
         expect.stringContaining('/api/quick-picks/qp1'),
-        { description: 'Recessed contact', sku: 'DC-2', price: '36', paid: '14' },
+        { description: 'Recessed contact', sku: 'DC-2', price: '36', paid: '14', laborHours: '' },
         expect.any(Object)
       );
     });
@@ -137,7 +416,7 @@ describe('QuickPicks page', () => {
     await waitFor(() => {
       expect(axios.post).toHaveBeenCalledWith(
         expect.stringContaining('/api/quick-picks'),
-        { description: 'Keypad', sku: 'KP-9', price: '120', paid: '80' },
+        { description: 'Keypad', sku: 'KP-9', price: '120', paid: '80', laborHours: '' },
         expect.any(Object)
       );
     });

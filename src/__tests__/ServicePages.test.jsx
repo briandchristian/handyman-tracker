@@ -44,6 +44,9 @@ describe('public service pages', () => {
     ['/services/fire-alarms', /fire alarm installation/i],
     ['/services/cctv', /cctv and monitoring/i],
     ['/services/access-control', /access control installation/i],
+    ['/services/networking', /network installation/i],
+    ['/services/structured-wiring', /structured wiring/i],
+    ['/services/home-automation', /home automation/i],
   ])('%s has its own heading', (path, heading) => {
     renderAt(path);
     expect(screen.getByRole('heading', { level: 1, name: heading })).toBeInTheDocument();
@@ -76,6 +79,18 @@ describe('public service pages', () => {
     expect(document.querySelector('link[rel="canonical"]')).toBeNull();
   });
 
+  test('networking, structured wiring, and home automation pages name the work and the license', () => {
+    renderAt('/services/networking');
+    expect(screen.getByText(/cameras, the alarm communicator/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/2622/).length).toBeGreaterThan(0);
+
+    renderAt('/services/structured-wiring');
+    expect(screen.getByText(/labeled in the closet/i)).toBeInTheDocument();
+
+    renderAt('/services/home-automation');
+    expect(screen.getByText(/lights, locks, and the thermostat/i)).toBeInTheDocument();
+  });
+
   test('a published service page stays indexable', () => {
     renderAt('/services/burglar-alarms');
     expect(document.querySelector('meta[name="robots"]')).toHaveAttribute('content', 'index, follow');
@@ -99,6 +114,16 @@ describe('public service pages', () => {
       'href',
       '/services/access-control'
     );
+    const networkingCard = screen.getByRole('link', { name: /networking/i });
+    expect(networkingCard).toHaveAttribute('href', '/services/networking');
+    expect(networkingCard.querySelector('svg')).toBeTruthy();
+    expect(networkingCard).toHaveClass('border-emerald-200', 'shadow-md');
+    const wiringCard = screen.getByRole('link', { name: /structured wiring/i });
+    expect(wiringCard).toHaveAttribute('href', '/services/structured-wiring');
+    expect(wiringCard.querySelector('svg')).toBeTruthy();
+    const automationCard = screen.getByRole('link', { name: /home automation/i });
+    expect(automationCard).toHaveAttribute('href', '/services/home-automation');
+    expect(automationCard.querySelector('svg')).toBeTruthy();
     expect(screen.getByRole('link', { name: /service area/i })).toHaveAttribute(
       'href',
       '/service-area'

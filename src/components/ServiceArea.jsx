@@ -37,7 +37,7 @@ export default function ServiceArea() {
         </h1>
         <p className="mt-4 text-lg text-slate-700 leading-relaxed">
           {COMPANY_NAME} is Tennessee alarm contracting company ID {LICENSE_ID}. We install
-          burglar alarms, fire alarms, cameras, and access control for homes, churches, offices,
+          burglar alarms, fire alarms, cameras, access control, networking, structured wiring, and home automation for homes, churches, offices,
           and shops across a wide stretch of Middle Tennessee. One crew covers this territory.
           Call {COMPANY_PHONE_DISPLAY} or request a bid with the town and the type of system.
         </p>

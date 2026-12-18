@@ -4,6 +4,7 @@ import bcrypt from 'bcryptjs';
 
 import { sendMetaLeadEvent } from '../lib/metaCapi.js';
 import { nextCustomerRecordNumber, validateBid } from '../lib/customerWork.js';
+import { customerPackageCopy } from '../../src/utils/buildBid.js';
 import { collectAccountNumbers, nextAccountNumber, normalizeNumber } from '../lib/jobIdentity.js';
 import { Customer, User } from '../models/index.js';
 import { authMiddleware, customerMiddleware, getClientIp } from '../middleware/auth.js';
@@ -45,6 +46,7 @@ export function registerCustomerPortalRoutes(app) {
         const existing = await Customer.find({}).select('accountNumber').lean();
         record.accountNumber = nextAccountNumber(collectAccountNumbers(existing));
       }
+      const packageCopy = customerPackageCopy(req.body?.packageOffer);
       function addBid(record) {
         const assigned = nextCustomerRecordNumber(
           record.accountNumber,
@@ -60,13 +62,16 @@ export function registerCustomerPortalRoutes(app) {
           name: String(projectName).trim(),
           description: String(projectDescription).trim(),
           status: 'draft',
+          quotedAmount: packageCopy ? packageCopy.total : undefined,
         });
         if (checked.error) {
           const error = new Error(checked.error);
           error.statusCode = 400;
           throw error;
         }
-        record.bids.push({ ...checked.value, quoteNumber: assigned.value });
+        const bid = { ...checked.value, quoteNumber: assigned.value };
+        if (packageCopy) bid.packageCopy = packageCopy;
+        record.bids.push(bid);
       }
 
       let status = 201;
@@ -116,6 +121,7 @@ export function registerCustomerPortalRoutes(app) {
         address: String(address ?? '').trim(),
         projectName: String(projectName ?? '').trim(),
         projectDescription: String(projectDescription ?? '').trim(),
+        packageOffer: req.body?.packageOffer,
       });
 
       res.status(status).json(payload);

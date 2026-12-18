@@ -3,6 +3,8 @@
  * has accepted the certificate can still block the login module and stay on
  * a white page. HTTPS stays on 5173 for the PC. The phone should use HTTP
  * on 5174, which does not ask for a certificate.
+ * Both ports keep the socket open and send full script bodies. A 304 or a
+ * socket closed at 5 seconds leaves the page on "Login did not start".
  */
 import http from 'node:http';
 import https from 'node:https';
@@ -12,13 +14,19 @@ import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import { ipv4Addresses } from './devCertificateHosts.js';
 import { loadDevCertificate } from './devCertificate.js';
+import {
+  configureDevHttpServer,
+  ignoreDevRevalidation,
+  preventDevRevalidation,
+  shareUpgradeListeners,
+} from './devHttp.js';
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const httpsPort = 5173;
 const httpPort = 5174;
 const credentials = loadDevCertificate(rootDir);
-const httpsServer = https.createServer(credentials);
-const httpServer = http.createServer();
+const httpsServer = configureDevHttpServer(https.createServer(credentials));
+const httpServer = configureDevHttpServer(http.createServer());
 
 const vite = await createServer({
   server: {
@@ -31,6 +39,8 @@ function logged(server, label, handler) {
   server.on('request', (req, res) => {
     const pathOnly = (req.url || '/').split('?')[0];
     const started = Date.now();
+    ignoreDevRevalidation(req);
+    preventDevRevalidation(res);
     res.on('finish', () => {
       const interesting = res.statusCode >= 400
         || pathOnly === '/'
@@ -50,6 +60,7 @@ function logged(server, label, handler) {
 
 logged(httpsServer, 'https', vite.middlewares);
 logged(httpServer, 'http', vite.middlewares);
+shareUpgradeListeners(httpsServer, httpServer);
 
 // Bind :: so Windows localhost (::1) works. Dual-stack still accepts IPv4 LAN.
 httpsServer.listen(httpsPort, '::', () => {

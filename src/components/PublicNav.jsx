@@ -8,9 +8,10 @@ import BrandMark from './BrandMark';
 
 /**
  * Sticky public header for /, /bid, and /login.
- * Phone: compact brand + Call, then Home / Bid / Sign in.
+ * Phone: compact brand + Call, then Home / Custom Request / Build a Bid / Sign in.
  * Desktop: the same white bar, uppercase badge, and right-hand buttons.
- * Home, Area, and Bid are white with black lettering. Sign in is dark. Call is green.
+ * Home, Area, Custom Request, and Build a Bid are white with black lettering. Sign in is dark. Call is green.
+ * Custom Request still opens /bid. Build a Bid opens /build-a-bid. The quote address stays put for existing ads.
  */
 export default function PublicNav() {
   const { pathname } = useLocation();
@@ -63,8 +64,11 @@ export default function PublicNav() {
           <Link to="/service-area" className={linkClass('/service-area')}>
             Area
           </Link>
-          <Link to="/bid" className={linkClass('/bid')}>
-            Bid
+          <Link to="/bid" className={`${linkClass('/bid')} whitespace-normal text-center leading-tight`}>
+            Custom Request
+          </Link>
+          <Link to="/build-a-bid" className={`${linkClass('/build-a-bid')} whitespace-normal text-center leading-tight`}>
+            Build a Bid
           </Link>
           <Link
             to="/login"

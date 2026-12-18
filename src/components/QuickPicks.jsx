@@ -12,6 +12,9 @@
  * Brinks price list is a separate catalog under this page: import CSV, search,
  * and add one SKU at a time to quick picks (paid retained when set; price +30%).
  * On a quick pick, a Price checkbox can load the matching BHS dealer price.
+ * Build a bid holds the public walkthrough questions. Attach a quick pick to offer one.
+ * Every part has labor hours. The company labor rate from Accounting prices those hours.
+ * The customer price on a part is its cost plus 30%, plus that labor.
  */
 import { useEffect, useState } from 'react';
 import axios from 'axios';
@@ -20,6 +23,7 @@ import API_BASE_URL from '../config/api';
 import FormStatus from './FormStatus';
 import QuickPickList from './QuickPickList';
 import SectionToggle from './SectionToggle';
+import BuildBidSection from './BuildBidSection';
 import {
   decodeBrinksCsvBytes,
   filterBrinksPriceList,
@@ -37,13 +41,18 @@ import {
   orderQuickPicks,
   picksMissingFromInventory,
   quickPickAvailability,
+  quickPickCustomerPrice,
   quickPickFromInventory,
+  quickPickLaborCharge,
   quickPickStock,
 } from '../utils/quickPicks';
 
+function money(value) {
+  return Number(value).toLocaleString('en-US', { style: 'currency', currency: 'USD' });
+}
 
 function emptyFields() {
-  return { description: '', sku: '', price: '', paid: '' };
+  return { description: '', sku: '', price: '', paid: '', laborHours: '' };
 }
 
 function fieldsFrom(pick) {
@@ -52,6 +61,7 @@ function fieldsFrom(pick) {
     sku: pick?.sku || '',
     price: pick?.price == null || pick?.price === '' ? '' : String(pick.price),
     paid: pick?.paid == null || pick?.paid === '' ? '' : String(pick.paid),
+    laborHours: pick?.laborHours == null || pick?.laborHours === '' ? '' : String(pick.laborHours),
   };
 }
 
@@ -85,12 +95,14 @@ function PickFields({
   brinksItems = [],
   useBhsPrice = false,
   onUseBhsPrice,
+  laborRate = 0,
 }) {
   const fields = [
     ['description', 'Description', 'text'],
     ['sku', 'SKU', 'text'],
     ['price', 'Price', 'number'],
     ['paid', 'Paid', 'number'],
+    ['laborHours', 'Labor hours', 'number'],
   ];
   const bhsLabel = accessibleName
     ? accessibleName('useBhsPrice', 'Use BHS price')
@@ -141,6 +153,11 @@ function PickFields({
           ) : null}
         </div>
       ))}
+      <p className="text-sm text-slate-600">
+        Customer {quickPickCustomerPrice(values) == null ? '—' : money(quickPickCustomerPrice(values))}
+        {' · '}
+        Labor {money(quickPickLaborCharge(values, laborRate))}
+      </p>
     </div>
   );
 }
@@ -157,6 +174,7 @@ export default function QuickPicks() {
   const [addQty, setAddQty] = useState({});
   const [onHand, setOnHand] = useState({});
   const [loading, setLoading] = useState(true);
+  const [laborRate, setLaborRate] = useState(0);
   const [status, setStatus] = useState({ message: '', tone: 'success' });
 
   const loadInventory = async () => {
@@ -176,6 +194,12 @@ export default function QuickPicks() {
           axios.get(`${API_BASE_URL}/api/brinks-price-list`, authConfig()),
         ]);
         if (cancelled) return;
+        try {
+          const rateRes = await axios.get(`${API_BASE_URL}/api/settings/company-labor`, authConfig());
+          if (!cancelled) setLaborRate(Number(rateRes.data?.customerLaborRate) || 0);
+        } catch (rateErr) {
+          console.error('Error loading company labor rate:', rateErr);
+        }
         const list = orderQuickPicks(Array.isArray(pickRes.data) ? pickRes.data : (pickRes.data?.quickPicks || []));
         setPicks(list);
         setDrafts(Object.fromEntries(list.map((pick) => [pick._id, fieldsFrom(pick)])));
@@ -446,6 +470,7 @@ export default function QuickPicks() {
             brinksItems={brinksItems}
             useBhsPrice={blankUseBhsPrice}
             onUseBhsPrice={setBlankUseBhsPrice}
+            laborRate={laborRate}
           />
           <button type="submit" className="btn-primary text-sm">Add quick pick</button>
         </form>
@@ -531,6 +556,7 @@ export default function QuickPicks() {
                     ...current,
                     [pick._id]: checked,
                   }))}
+                  laborRate={laborRate}
                 />
                 <span className={cueClass}>{stock.cue}</span>
                 {counted.item ? (
@@ -589,6 +615,10 @@ export default function QuickPicks() {
           };
         }}
       </QuickPickList>
+      </SectionToggle>
+
+      <SectionToggle title="Build a bid" className="mt-4">
+        <BuildBidSection picks={picks} laborRate={laborRate} />
       </SectionToggle>
 
       <SectionToggle title="Brinks price list" className="mt-4">

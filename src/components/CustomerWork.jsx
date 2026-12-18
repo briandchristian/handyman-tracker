@@ -10,6 +10,7 @@
  * The button stays on every saved job: the open list, that job's ticket, and a paid job that has been archived.
  * A job with no lines yet still shows Create PO. Choosing it asks for a line with a quantity.
  * Generate bid prints the shared bid document from these lines and the quoted amount.
+ * A Build a Bid submission keeps the package the customer saw on that bid.
  * Quick pick stores a line's description, SKU, price, and paid amount for the next job.
  * On a job, that list stays closed until Quick picks is opened.
  * On a bid being edited, Bid quick picks stays closed until that heading is opened.
@@ -140,6 +141,7 @@ import {
   withFieldTone,
 } from '../utils/customerWorkForm';
 import { JobField, JobMoneyPanel, JobSection, MoneyFigure } from './CustomerWorkMoney';
+import { BUILD_BID_PRICE_DISCLAIMER } from '../utils/buildBid';
 
 function purchaseOrdersForJob(job, poResult) {
   const saved = (Array.isArray(job?.purchaseOrders) ? job.purchaseOrders : [])
@@ -198,6 +200,33 @@ function JobPurchaseOrders({ orders }) {
         </span>
       ))}
     </p>
+  );
+}
+
+function PackageGiven({ packageCopy }) {
+  const lines = Array.isArray(packageCopy.lines) ? packageCopy.lines : [];
+  const included = Array.isArray(packageCopy.includedItems) ? packageCopy.includedItems : [];
+  return (
+    <div className="mt-3 space-y-1 text-sm text-slate-700">
+      <p className="font-medium text-slate-800">Given to the customer</p>
+      {lines.length ? (
+        <ul>
+          {lines.map((line) => (
+            <li key={`${line.quantity}-${line.text}`}>{line.quantity} {line.text}</li>
+          ))}
+        </ul>
+      ) : (
+        <p>No equipment selected.</p>
+      )}
+      <p>{packageCopy.bidAmountLabel || 'Bid Amount'} {money(packageCopy.total)}</p>
+      <p>{BUILD_BID_PRICE_DISCLAIMER}</p>
+      {packageCopy.includedHeading ? <p>{packageCopy.includedHeading}</p> : null}
+      {included.length ? (
+        <ul>
+          {included.map((item) => <li key={item}>{item}</li>)}
+        </ul>
+      ) : null}
+    </div>
   );
 }
 
@@ -1667,6 +1696,7 @@ export default function CustomerWork({ customer, onSaved, jobPage = null, initia
                     ) : null}
                     <p className="text-sm text-slate-600 capitalize">{bid.status}</p>
                     {bid.description ? <p className="text-sm text-slate-600">{bid.description}</p> : null}
+                    {bid.packageCopy ? <PackageGiven packageCopy={bid.packageCopy} /> : null}
                     {(bid.lines || []).length > 0 ? (
                       <ul className="mt-2 space-y-1 text-sm text-slate-700">
                         {bid.lines.map((line, index) => (

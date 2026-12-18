@@ -42,6 +42,9 @@ describe('canonical host routing', () => {
         '/services/fire-alarms -> /services/fire-alarms/index.html',
         '/services/cctv -> /services/cctv/index.html',
         '/services/access-control -> /services/access-control/index.html',
+        '/services/networking -> /services/networking/index.html',
+        '/services/structured-wiring -> /services/structured-wiring/index.html',
+        '/services/home-automation -> /services/home-automation/index.html',
       ])
     );
 

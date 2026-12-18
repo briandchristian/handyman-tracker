@@ -6,6 +6,7 @@
  * A part already on the bid is counted and is not added again.
  */
 
+import { priceFromPaid } from '../linePrice.js';
 import {
   applyQuickPick,
   applyQuickPickToBid,
@@ -22,7 +23,10 @@ import {
   picksMissingFromInventory,
   quickPickFromInventory,
   quickPickAvailability,
+  quickPickCharge,
+  quickPickCustomerPrice,
   quickPickLabel,
+  quickPickLaborCharge,
   quickPickStock,
   quickPickUsage,
 } from '../quickPicks';
@@ -36,8 +40,23 @@ describe('quick picks', () => {
       paid: 13.926,
     })).toEqual({
       ok: true,
-      value: { description: 'Door contact', sku: 'DC-1', price: 32.5, paid: 13.93 },
+      value: { description: 'Door contact', sku: 'DC-1', price: 32.5, paid: 13.93, laborHours: 0 },
     });
+  });
+
+  test('keeps the labor hours entered for a part', () => {
+    expect(normalizeQuickPick({ description: 'Door contact', laborHours: '0.5' }).value.laborHours).toBe(0.5);
+    expect(normalizeQuickPick({ description: 'Door contact', laborHours: '' }).value.laborHours).toBe(0);
+    expect(normalizeQuickPick({ sku: 'DC-1', laborHours: -1 }).error).toBe('Labor hours must be zero or more');
+  });
+
+  test('the customer price is the cost plus 30 percent, and labor uses the company rate', () => {
+    expect(quickPickCustomerPrice({ price: 32.5, paid: 13 })).toBe(priceFromPaid(13));
+    expect(quickPickCustomerPrice({ price: 10, paid: '' })).toBe(priceFromPaid(10));
+    expect(quickPickCustomerPrice({ price: '', paid: '' })).toBeNull();
+    expect(quickPickLaborCharge({ laborHours: 0.5 }, 120)).toBe(60);
+    expect(quickPickLaborCharge({ laborHours: 0.5 }, 0)).toBe(0);
+    expect(quickPickCharge({ price: 32.5, paid: 13, laborHours: 0.5 }, 120)).toBe(priceFromPaid(13) + 60);
   });
 
   test('allows a blank paid amount and a zero price', () => {
@@ -46,6 +65,7 @@ describe('quick picks', () => {
       sku: '',
       price: 0,
       paid: null,
+      laborHours: 0,
     });
   });
 
