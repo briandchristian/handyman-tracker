@@ -78,10 +78,11 @@ function ready(step, pick) {
 }
 
 describe('build a bid', () => {
-  test('starter questions cover doors, motion, smoke, glass, a thermostat, and cameras', () => {
+  test('starter questions start with the keypad, then doors, motion, smoke, glass, a thermostat, and cameras', () => {
     const steps = starterBuildBidSteps();
 
     expect(steps.map((step) => step.id)).toEqual([
+      'keypads',
       'doors',
       'motions',
       'smokes',
@@ -92,27 +93,34 @@ describe('build a bid', () => {
     expect(steps.every((step) => step.quickPickId === '')).toBe(true);
     expect(JSON.stringify(steps)).not.toContain('"price"');
 
-    expect(steps[0].question).toBe('How many doors do you have?');
-    expect(steps[0].explanation).toMatch(/egress/i);
+    expect(steps[0].question).toBe('How many Keypads do you want?');
+    expect(steps[0].explanation).toMatch(/master bedroom/i);
+    expect(steps[0].line).toBe('Keypad in the kitchen, or living room.');
     expect(steps[0].answer).toBe('count');
     expect(steps[0].system).toBe('burglar');
-    expect(steps[4].system).toBe('burglar');
-    expect(steps[5].system).toBe('cameras');
+    expect(steps[0].sortOrder).toBe(0);
 
-    expect(steps[1].question).toBe('How many motion detectors do you need?');
-    expect(steps[1].explanation).toMatch(/living room/i);
-    expect(steps[1].explanation).toMatch(/ground/i);
+    expect(steps[1].question).toBe('How many doors do you have?');
+    expect(steps[1].explanation).toMatch(/egress/i);
+    expect(steps[1].answer).toBe('count');
+    expect(steps[1].system).toBe('burglar');
+    expect(steps[5].system).toBe('burglar');
+    expect(steps[6].system).toBe('cameras');
 
-    expect(steps[2].question).toBe('How many smoke detectors do you need?');
-    expect(steps[2].explanation).toMatch(/bedroom/i);
+    expect(steps[2].question).toBe('How many motion detectors do you need?');
+    expect(steps[2].explanation).toMatch(/living room/i);
+    expect(steps[2].explanation).toMatch(/ground/i);
 
-    expect(steps[3].question).toMatch(/glassbreak/i);
-    expect(steps[4].answer).toBe('yes-no');
-    expect(steps[4].max).toBe(1);
+    expect(steps[3].question).toBe('How many smoke detectors do you need?');
+    expect(steps[3].explanation).toMatch(/bedroom/i);
 
-    expect(steps[5].cameras).toBe(true);
-    expect(steps[5].max).toBe(4);
-    expect(steps[5].explanation).toMatch(/custom bid/i);
+    expect(steps[4].question).toMatch(/glassbreak/i);
+    expect(steps[5].answer).toBe('yes-no');
+    expect(steps[5].max).toBe(1);
+
+    expect(steps[6].cameras).toBe(true);
+    expect(steps[6].max).toBe(4);
+    expect(steps[6].explanation).toMatch(/custom bid/i);
   });
 
   test('keeps the question, the explanation, and the sentence that prints', () => {

@@ -10,7 +10,7 @@
  * The first public question lists the categories staff saved. A missing catalog is
  * Burglar alarm, Cameras, and Access Control. Staff can rename, add, and remove them.
  * A chosen system with no priced quick picks continues to Custom Request.
- * Staff start from the six starter questions and attach a quick pick to each.
+ * Staff start from the starter questions, keypad first, and attach a quick pick to each.
  * A yes or no question is one device or none.
  * A count of 0 is a finished answer. It opens the package page.
  * That page shows the company header, the kept sentences, what is included, and one total.
@@ -350,13 +350,22 @@ export function customerPackageCopy(offer) {
 
 const STARTER_STEPS = [
   {
+    id: 'keypads',
+    question: 'How many Keypads do you want?',
+    explanation: 'You must have 1, but can add remote panels to additional locations such as one in the master bedroom, or in the garage.',
+    line: 'Keypad in the kitchen, or living room.',
+    answer: 'count',
+    system: 'burglar',
+    sortOrder: 0,
+  },
+  {
     id: 'doors',
     question: 'How many doors do you have?',
     explanation: 'Count the egress doors people use to enter or leave the building.',
     line: 'Door contacts on the egress doors.',
     answer: 'count',
     system: 'burglar',
-    sortOrder: 0,
+    sortOrder: 1,
   },
   {
     id: 'motions',
@@ -365,7 +374,7 @@ const STARTER_STEPS = [
     line: 'Motion detectors in rooms that can be entered from the ground.',
     answer: 'count',
     system: 'burglar',
-    sortOrder: 1,
+    sortOrder: 2,
   },
   {
     id: 'smokes',
@@ -374,7 +383,7 @@ const STARTER_STEPS = [
     line: 'Smoke detectors outside the bedrooms and on each floor.',
     answer: 'count',
     system: 'burglar',
-    sortOrder: 2,
+    sortOrder: 3,
   },
   {
     id: 'glassbreaks',
@@ -383,7 +392,7 @@ const STARTER_STEPS = [
     line: 'Glassbreak detectors for windows a motion detector does not cover.',
     answer: 'count',
     system: 'burglar',
-    sortOrder: 3,
+    sortOrder: 4,
   },
   {
     id: 'thermostat',
@@ -392,7 +401,7 @@ const STARTER_STEPS = [
     line: 'Thermostat on the alarm schedule.',
     answer: 'yes-no',
     system: 'burglar',
-    sortOrder: 4,
+    sortOrder: 5,
   },
   {
     id: 'cameras',
@@ -403,7 +412,7 @@ const STARTER_STEPS = [
     cameras: true,
     system: 'cameras',
     max: 4,
-    sortOrder: 5,
+    sortOrder: 6,
   },
 ];
 

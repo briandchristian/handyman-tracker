@@ -80,6 +80,7 @@ export function registerBuildBidStepsRoutes(app) {
         if (err?.code !== 11000) throw err;
       }
     }
+    await ensureKeypadQuestion();
     const docs = await BuildBidStep.find({}).lean();
     res.json({
       steps: orderBuildBidSteps(docs.map(present).filter(Boolean)),
@@ -194,6 +195,33 @@ async function loadCatalog() {
     categories,
     systems: offeredBuildBidSystems(settings ? settings.systems : undefined, categories),
   };
+}
+
+/** A catalog saved before the keypad question existed still opens with that question first. */
+async function ensureKeypadQuestion() {
+  const docs = await BuildBidStep.find({}).select('question key sortOrder').lean();
+  const presentAlready = docs.some((doc) => doc.key === 'keypads' || /keypad/i.test(String(doc.question || '')));
+  if (presentAlready) return;
+  const keypad = starterBuildBidSteps().find((step) => step.id === 'keypads');
+  const orders = docs
+    .map((doc) => doc.sortOrder)
+    .filter((order) => typeof order === 'number' && Number.isFinite(order));
+  const sortOrder = orders.length ? Math.min(...orders) - 1 : 0;
+  try {
+    await BuildBidStep.create({
+      key: keypad.id,
+      question: keypad.question,
+      explanation: keypad.explanation,
+      line: keypad.line,
+      answer: keypad.answer,
+      max: keypad.max,
+      cameras: keypad.cameras,
+      system: keypad.system,
+      sortOrder,
+    });
+  } catch (err) {
+    if (err?.code !== 11000) throw err;
+  }
 }
 
 function present(doc) {

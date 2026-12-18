@@ -247,6 +247,7 @@ describe('build a bid steps', () => {
     const first = await request(app).get('/api/build-bid-steps').set(auth());
     expect(first.status).toBe(200);
     expect(first.body.steps.map((step) => step.question)).toEqual([
+      'How many Keypads do you want?',
       'How many doors do you have?',
       'How many motion detectors do you need?',
       'How many smoke detectors do you need?',
@@ -302,13 +303,13 @@ describe('build a bid steps', () => {
       { id: 'fire-alarm', label: 'Fire alarm' },
     ]);
     expect(added.body.systems).toEqual(['burglar', 'cameras', 'fire-alarm']);
-    const cameras = first.body.steps[5];
+    const cameras = first.body.steps[6];
     expect(cameras.cameras).toBe(true);
     expect(cameras.max).toBe(4);
-    expect(first.body.steps[4].answer).toBe('yes-no');
+    expect(first.body.steps[5].answer).toBe('yes-no');
 
     const again = await request(app).get('/api/build-bid-steps').set(auth());
-    expect(again.body.steps).toHaveLength(6);
+    expect(again.body.steps).toHaveLength(7);
     expect(again.body.steps.map((step) => step._id)).toEqual(first.body.steps.map((step) => step._id));
 
     const created = await request(app)
@@ -330,27 +331,30 @@ describe('build a bid steps', () => {
       .send({ description: 'Door contact', sku: 'DC-1', price: 32.5, paid: 13 });
     expect(pick.status).toBe(201);
 
+    const door = first.body.steps.find((step) => step.question === 'How many doors do you have?');
     const priced = await request(app)
-      .put(`/api/build-bid-steps/${first.body.steps[0]._id}`)
+      .put(`/api/build-bid-steps/${door._id}`)
       .set(auth())
-      .send({ ...first.body.steps[0], quickPickId: pick.body._id });
+      .send({ ...door, quickPickId: pick.body._id });
     expect(priced.status).toBe(200);
     expect(priced.body.quickPickId).toBe(pick.body._id);
 
+    const motion = first.body.steps.find((step) => step.question.startsWith('How many motion'));
     const missingPick = await request(app)
-      .put(`/api/build-bid-steps/${first.body.steps[1]._id}`)
+      .put(`/api/build-bid-steps/${motion._id}`)
       .set(auth())
-      .send({ ...first.body.steps[1], quickPickId: '507f1f77bcf86cd799439011' });
+      .send({ ...motion, quickPickId: '507f1f77bcf86cd799439011' });
     expect(missingPick.status).toBe(400);
 
     const unpriced = await request(app)
       .post('/api/quick-picks')
       .set(auth())
       .send({ description: 'Unpriced contact', sku: 'UP-1' });
+    const smoke = first.body.steps.find((step) => step.question.startsWith('How many smoke'));
     const refused = await request(app)
-      .put(`/api/build-bid-steps/${first.body.steps[2]._id}`)
+      .put(`/api/build-bid-steps/${smoke._id}`)
       .set(auth())
-      .send({ ...first.body.steps[2], quickPickId: unpriced.body._id });
+      .send({ ...smoke, quickPickId: unpriced.body._id });
     expect(refused.status).toBe(400);
     expect(refused.body.msg).toMatch(/no price/i);
 
@@ -360,16 +364,36 @@ describe('build a bid steps', () => {
     expect(removed.status).toBe(200);
 
     const listed = await request(app).get('/api/build-bid-steps').set(auth());
-    expect(listed.body.steps).toHaveLength(6);
+    expect(listed.body.steps).toHaveLength(7);
     expect(listed.body.steps.some((step) => step.question === 'How many keypads do you need?')).toBe(false);
-    expect(listed.body.steps[0].quickPickId).toBe(pick.body._id);
+    const pricedDoor = listed.body.steps.find((step) => step.question === 'How many doors do you have?');
+    expect(pricedDoor.quickPickId).toBe(pick.body._id);
 
     const cleared = await request(app)
-      .put(`/api/build-bid-steps/${first.body.steps[0]._id}`)
+      .put(`/api/build-bid-steps/${pricedDoor._id}`)
       .set(auth())
-      .send({ ...listed.body.steps[0], quickPickId: '', quickPickIds: [] });
+      .send({ ...pricedDoor, quickPickId: '', quickPickIds: [] });
     expect(cleared.status).toBe(200);
     expect(cleared.body.quickPickId).toBe('');
+  });
+
+  test('puts the keypad question first when a saved catalog is missing it', async () => {
+    const seeded = await request(app).get('/api/build-bid-steps').set(auth());
+    const keypad = seeded.body.steps.find((step) => step.question === 'How many Keypads do you want?');
+    const door = seeded.body.steps.find((step) => step.question === 'How many doors do you have?');
+    const removed = await request(app).delete(`/api/build-bid-steps/${keypad._id}`).set(auth());
+    expect(removed.status).toBe(200);
+
+    const restored = await request(app).get('/api/build-bid-steps').set(auth());
+    expect(restored.status).toBe(200);
+    expect(restored.body.steps[0].question).toBe('How many Keypads do you want?');
+    expect(restored.body.steps[0].line).toBe('Keypad in the kitchen, or living room.');
+    expect(restored.body.steps[0].explanation).toMatch(/master bedroom/i);
+    expect(restored.body.steps.some((step) => step._id === door._id)).toBe(true);
+
+    const again = await request(app).get('/api/build-bid-steps').set(auth());
+    expect(again.body.steps.filter((step) => /keypad/i.test(step.question))).toHaveLength(1);
+    expect(again.body.steps[0]._id).toBe(restored.body.steps[0]._id);
   });
 });
 
