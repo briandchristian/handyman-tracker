@@ -3,7 +3,7 @@
  * index. The Vercel project hostname must redirect there. Prerendered public
  * pages keep their own HTML. Unknown URLs must not be rewritten to the
  * homepage, so the host can answer them with dist/404.html (HTTP 404, noindex).
- * Staff and customer routes still load the app shell.
+ * Staff and customer routes load a noindex app shell, not the homepage HTML.
  */
 
 const fs = require('fs');
@@ -29,7 +29,7 @@ describe('canonical host routing', () => {
 
   test('serves prerendered public HTML and leaves unknown URLs off the app shell', () => {
     // Unknown URLs must not match a rewrite. Vercel then returns dist/404.html
-    // with HTTP 404. Staff and customer routes still load the app shell.
+    // with HTTP 404. Staff and customer routes load the noindex app shell.
     const destinations = config.rewrites.map((rule) => `${rule.source} -> ${rule.destination}`);
 
     expect(destinations).toEqual(
@@ -50,9 +50,10 @@ describe('canonical host routing', () => {
     );
 
     const shellSources = config.rewrites
-      .filter((rule) => rule.destination === '/index.html')
+      .filter((rule) => rule.destination === '/app.html')
       .map((rule) => rule.source);
 
+    expect(config.rewrites.some((rule) => rule.destination === '/index.html')).toBe(false);
     expect(shellSources).toEqual([
       '/dashboard',
       '/customer',
@@ -84,5 +85,31 @@ describe('canonical host routing', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'prerender-public.mjs'), 'utf8');
     expect(source).toContain('toStaticNotFoundDocument');
     expect(source).toContain("path.join(root, 'dist', '404.html')");
+  });
+
+  test('prerender writes a noindex staff shell before the homepage overwrites index.html', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'prerender-public.mjs'), 'utf8');
+    expect(source).toContain('toStaffAppDocument');
+    expect(source).toContain("path.join(root, 'dist', 'app.html')");
+    expect(source.indexOf('toStaffAppDocument')).toBeLessThan(source.indexOf("page.path === '/'"));
+  });
+
+  test('staff and customer routes send an X-Robots-Tag noindex header', () => {
+    const headers = config.headers || [];
+    const staffHeader = headers.find((rule) => rule.source === '/dashboard');
+    expect(staffHeader).toBeTruthy();
+    expect(staffHeader.headers).toEqual(
+      expect.arrayContaining([{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }])
+    );
+    expect(headers.map((rule) => rule.source)).toEqual(
+      expect.arrayContaining([
+        '/dashboard',
+        '/customer',
+        '/customers',
+        '/customers/:customerId',
+        '/admin/:path*',
+        '/app.html',
+      ])
+    );
   });
 });

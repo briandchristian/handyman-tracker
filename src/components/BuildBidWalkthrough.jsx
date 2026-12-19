@@ -5,6 +5,8 @@
  * A chosen system with no priced quick picks continues to Custom Request.
  * One question per screen, with the explanation under it.
  * The running total is the number the server returns. Part prices stay off this page.
+ * The start screen tells the customer they will see one total. It does not say
+ * that each part price is hidden.
  * A count of 0 is a finished answer and opens the package offer.
  * Opening that offer stores one first-party cookie and counts the person once.
  * Submit collects the same request as Custom Request and keeps this package on the bid.
@@ -306,7 +308,7 @@ export default function BuildBidWalkthrough() {
       <AuthShell
         eyebrow="Your system"
         title="Build a bid"
-        subtitle="Answer one question at a time. You will see one total. The price of each part stays hidden."
+        subtitle="Answer one question at a time. You will see one total."
         contentTestId="build-bid-main"
       >
         {loadError ? <p role="alert">{loadError}</p> : null}

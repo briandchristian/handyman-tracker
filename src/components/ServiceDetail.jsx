@@ -11,6 +11,7 @@ import { SERVICES, SITE_ORIGIN, canonicalUrl } from '../seo/siteMetadata';
 
 /**
  * One indexable page per service. Copy is specific to the trade.
+ * Each page links to Custom Request, Build a Bid, the service area, and the phone.
  * Unknown slugs use the shared not-found page (noindex, no canonical).
  * They are not listed in the sitemap, and the host returns 404.html for them.
  */
@@ -30,7 +31,7 @@ export default function ServiceDetail() {
     description: service.description,
     url: canonicalUrl(service.path),
     provider: {
-      '@type': 'LocalBusiness',
+      '@type': 'HomeAndConstructionBusiness',
       name: COMPANY_NAME,
       url: `${SITE_ORIGIN}/`,
       telephone: '+1-931-279-7879',
@@ -69,6 +70,12 @@ export default function ServiceDetail() {
             className="inline-flex justify-center items-center min-h-[48px] rounded-lg bg-emerald-600 px-6 py-3 font-semibold text-white hover:bg-emerald-700"
           >
             Request a bid
+          </Link>
+          <Link
+            to="/build-a-bid"
+            className="inline-flex justify-center items-center min-h-[48px] rounded-lg border border-emerald-600 px-6 py-3 font-semibold text-emerald-800 hover:bg-emerald-50"
+          >
+            Build a Bid
           </Link>
           <a
             href={COMPANY_PHONE_TEL}

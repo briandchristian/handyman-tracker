@@ -14,6 +14,7 @@ import {
   buildSitemapXml,
   applySeoTemplate,
   toStaticNotFoundDocument,
+  toStaffAppDocument,
 } from './siteMetadata';
 
 const CITIES = [
@@ -60,7 +61,7 @@ describe('public search metadata', () => {
         `${SITE_ORIGIN}/privacy-policy`,
       ])
     );
-    expect(xml).toContain('<lastmod>2026-12-18</lastmod>');
+    expect(xml).toContain('<lastmod>2026-12-19</lastmod>');
     expect(xml).not.toMatch(/\/login|\/dashboard|\/customers|\/api\//);
     expect(new Set(INDEXABLE_PAGES.map((page) => page.title)).size).toBe(INDEXABLE_PAGES.length);
     expect(new Set(INDEXABLE_PAGES.map((page) => page.description)).size).toBe(
@@ -82,15 +83,37 @@ describe('public search metadata', () => {
     expect(lines).not.toContain('Disallow: /build-a-bid');
   });
 
-  test('local business data includes the license, phone, and every service city', () => {
+  test('local business data includes the license, phone, street address, and every service city', () => {
     const data = buildLocalBusinessJsonLd();
     const served = data.areaServed.map((city) => city.name);
+    const offered = data.hasOfferCatalog.itemListElement.map((item) => item.itemOffered.name);
 
-    expect(data['@type']).toBe('LocalBusiness');
+    expect(data['@type']).toBe('HomeAndConstructionBusiness');
     expect(data.name).toBe('Christian Security Services');
     expect(data.url).toBe(`${SITE_ORIGIN}/`);
     expect(data.telephone).toBe('+1-931-279-7879');
     expect(data.identifier).toMatch(/2622/);
+    expect(data.address).toEqual({
+      '@type': 'PostalAddress',
+      streetAddress: '54 Purcell Road',
+      addressLocality: 'Leoma',
+      addressRegion: 'TN',
+      postalCode: '38468',
+      addressCountry: 'US',
+    });
+    expect(data.description).toMatch(/networking/i);
+    expect(data.description).toMatch(/structured wiring/i);
+    expect(data.description).toMatch(/home automation/i);
+    expect(data.sameAs).toEqual(['https://www.facebook.com/829389896934473']);
+    expect(offered).toEqual([
+      'Burglar alarms',
+      'Fire alarms',
+      'CCTV & monitoring',
+      'Access control',
+      'Networking',
+      'Structured wiring',
+      'Home automation',
+    ]);
     expect(served).toEqual(expect.arrayContaining(CITIES));
     expect(served).toHaveLength(CITIES.length);
     expect(SERVICE_REGIONS.flatMap((region) => region.cities)).toEqual(
@@ -127,5 +150,20 @@ describe('public search metadata', () => {
     expect(html).not.toContain('og:url');
     expect(html).not.toContain('/assets/index-abc.js');
     expect(html).not.toContain(`${SITE_ORIGIN}/"`);
+  });
+
+  test('the staff app document is noindex, keeps the app bundle, and does not canonicalize to the homepage', () => {
+    const html = toStaffAppDocument(
+      `<html><head><script async src="https://www.googletagmanager.com/gtag/js?id=G-24HYB6KRJX"></script><script type="module" src="/assets/index-abc.js"></script><title>Old</title></head><body><div id="root"></div></body></html>`
+    );
+
+    expect(html).toContain('<meta name="robots" content="noindex, nofollow" />');
+    expect(html).toContain('googletagmanager.com/gtag/js');
+    expect(html).toContain('/assets/index-abc.js');
+    expect(html).toContain('<div id="root"></div>');
+    expect(html).not.toContain('rel="canonical"');
+    expect(html).not.toContain('og:url');
+    expect(html).not.toContain('Security you can trust');
+    expect(html).not.toContain('Licensed alarm and security installation');
   });
 });

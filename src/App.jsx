@@ -1,5 +1,5 @@
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Login from './components/Login';
 import MarketingHome from './components/MarketingHome';
 import RequestBid from './components/RequestBid';
@@ -30,7 +30,8 @@ import PrivacyPolicy from './components/PrivacyPolicy';
 import PublicFooter from './components/PublicFooter';
 import ServiceDetail from './components/ServiceDetail';
 import ScrollToTop from './components/ScrollToTop';
-import { isPublicPath } from './constants/publicRoutes';
+import { isPrivateAppPath, isPublicPath } from './constants/publicRoutes';
+import { COMPANY_NAME } from './constants/companyContact';
 
 function readStored(key) {
   try {
@@ -49,6 +50,21 @@ function App() {
   const isStaff = userRole === 'staff';
   const showMobileNav = token && !isPublicPath(location.pathname) && !isCustomer;
   const showPublicFooter = isPublicPath(location.pathname) || !token;
+
+  useEffect(() => {
+    if (!isPrivateAppPath(location.pathname)) return undefined;
+    document.title = `Staff | ${COMPANY_NAME}`;
+    let robots = document.head.querySelector('meta[name="robots"]');
+    if (!robots) {
+      robots = document.createElement('meta');
+      robots.setAttribute('name', 'robots');
+      document.head.appendChild(robots);
+    }
+    robots.setAttribute('content', 'noindex, nofollow');
+    document.head.querySelector('link[rel="canonical"]')?.remove();
+    document.head.querySelector('meta[property="og:url"]')?.remove();
+    return undefined;
+  }, [location.pathname]);
 
   return (
     <div className="min-h-screen bg-slate-50">

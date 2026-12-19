@@ -189,6 +189,25 @@ describe('App Component', () => {
       expect(screen.getByTestId('dashboard-component')).toBeInTheDocument();
     });
 
+    test('staff routes are noindex and do not keep a homepage canonical', () => {
+      const canonical = document.createElement('link');
+      canonical.setAttribute('rel', 'canonical');
+      canonical.setAttribute('href', 'https://www.christian-security-services.com/');
+      document.head.appendChild(canonical);
+
+      render(
+        <MemoryRouter initialEntries={['/dashboard']}>
+          <App />
+        </MemoryRouter>
+      );
+
+      expect(document.querySelector('meta[name="robots"]')).toHaveAttribute(
+        'content',
+        'noindex, nofollow'
+      );
+      expect(document.querySelector('link[rel="canonical"]')).toBeNull();
+    });
+
     test('should render Customers component on /customers with token', () => {
       render(
         <MemoryRouter initialEntries={['/customers']}>

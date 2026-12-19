@@ -9,7 +9,7 @@ describe('renderPublicPath', () => {
   test('unknown URLs render the not-found page instead of the homepage', () => {
     const html = renderPublicPath('/old-handyman-page');
     expect(html).toContain('Page not found');
-    expect(html).not.toContain('Security you can trust in Tennessee');
+    expect(html).not.toContain('Licensed alarm and security installation in Middle Tennessee');
   });
 
   test('prerenders the privacy policy, including the Google Signals disclosure', () => {
@@ -26,5 +26,21 @@ describe('renderPublicPath', () => {
     expect(html).toContain('Nashville');
     expect(html).toContain('Monteagle');
     expect(html).not.toContain('dashboard-component');
+  });
+
+  test('the prerendered build-a-bid page does not tell customers that part prices stay hidden', () => {
+    const html = renderPublicPath('/build-a-bid');
+    expect(html).toContain('Build a bid');
+    expect(html).toContain('Answer one question at a time. You will see one total.');
+    expect(html).not.toContain('The price of each part stays hidden');
+  });
+
+  test('the prerendered homepage names the trade, the towns, and the Leoma address', () => {
+    const html = renderPublicPath('/');
+    expect(html).toContain('Licensed alarm and security installation in Middle Tennessee');
+    expect(html).toContain('homes, churches, offices, and shops');
+    expect(html).toContain('54 Purcell Road');
+    expect(html).toContain('Leoma, TN 38468');
+    expect(html).toContain('HomeAndConstructionBusiness');
   });
 });

@@ -27,10 +27,14 @@ describe('MarketingHome', () => {
     expect(screen.getByTestId('public-nav')).toBeInTheDocument();
 
     expect(
-
-      screen.getByRole('heading', { name: /security you can trust in tennessee/i })
-
+      screen.getByRole('heading', {
+        name: /licensed alarm and security installation in middle tennessee/i,
+      })
     ).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /security you can trust/i })).not.toBeInTheDocument();
+    expect(screen.getByText(/homes, churches, offices, and shops/i)).toBeInTheDocument();
+    expect(screen.getByText(/54 Purcell Road/i)).toBeInTheDocument();
+    expect(screen.getByText(/Leoma, TN 38468/i)).toBeInTheDocument();
 
 
 
@@ -63,7 +67,13 @@ describe('MarketingHome', () => {
     expect(heroServices).toHaveTextContent('Structured wiring');
     expect(heroServices).toHaveTextContent('Home automation');
     expect(heroServices).toHaveTextContent('Access control');
-    expect(screen.getByRole('link', { name: /Burglar alarms/i })).toHaveClass('border-emerald-200', 'shadow-md');
+    expect(heroServices.querySelector('a[href="/services/burglar-alarms"]')).toBeTruthy();
+    expect(heroServices.querySelector('a[href="/services/networking"]')).toBeTruthy();
+    expect(heroServices.querySelector('a[href="/services/home-automation"]')).toBeTruthy();
+    expect(screen.getByTestId('marketing-services').querySelector('a[href="/services/burglar-alarms"]')).toHaveClass(
+      'border-emerald-200',
+      'shadow-md'
+    );
 
     expect(screen.getAllByText('Fire alarms').length).toBeGreaterThan(0);
 

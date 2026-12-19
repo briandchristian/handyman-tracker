@@ -4,15 +4,24 @@
  * Canonical host is https://www.christian-security-services.com. The sitemap
  * lists only pages a visitor can read without signing in. Login is prerendered
  * with noindex and is omitted here. Staff and API paths are omitted and
- * blocked in robots.txt. Unknown URLs are a separate 404 document: noindex in
- * the first HTML response, with no canonical pointing at the homepage.
- * lastmod changes only when this public copy changes.
+ * blocked in robots.txt. Staff URLs are served from app.html: noindex, with
+ * no canonical pointing at the homepage. Unknown URLs are a separate 404
+ * document: noindex in the first HTML response, with no canonical pointing
+ * at the homepage. lastmod changes only when this public copy changes.
  */
 
-import { COMPANY_NAME, COMPANY_PHONE_DISPLAY } from '../constants/companyContact';
+import {
+  COMPANY_CITY,
+  COMPANY_FACEBOOK_URL,
+  COMPANY_NAME,
+  COMPANY_PHONE_DISPLAY,
+  COMPANY_POSTAL_CODE,
+  COMPANY_REGION,
+  COMPANY_STREET,
+} from '../constants/companyContact';
 
 export const SITE_ORIGIN = 'https://www.christian-security-services.com';
-export const CONTENT_UPDATED = '2026-12-18';
+export const CONTENT_UPDATED = '2026-12-19';
 export const LICENSE_ID = '2622';
 export const PHONE_E164 = '+1-931-279-7879';
 
@@ -162,7 +171,7 @@ export const INDEXABLE_PAGES = [
     path: '/',
     title: 'Christian Security Services | Middle Tennessee Alarms',
     description:
-      'Licensed alarm contractor for burglar alarms, fire alarms, CCTV, and access control across Middle Tennessee. ID 2622. Call (931) 279-7879 or request a bid.',
+      'Licensed alarm contractor in Leoma for burglar alarms, fire alarms, CCTV, access control, networking, wiring, and home automation across Middle Tennessee. ID 2622. Call (931) 279-7879.',
   },
   {
     path: '/bid',
@@ -246,19 +255,28 @@ Sitemap: ${SITE_ORIGIN}/sitemap.xml
 export function buildLocalBusinessJsonLd() {
   return {
     '@context': 'https://schema.org',
-    '@type': 'LocalBusiness',
+    '@type': 'HomeAndConstructionBusiness',
     name: COMPANY_NAME,
     url: `${SITE_ORIGIN}/`,
     telephone: PHONE_E164,
     image: `${SITE_ORIGIN}/logo.png`,
     identifier: `Tennessee alarm contracting company ID ${LICENSE_ID}`,
-    description: `Burglar alarms, fire alarms, CCTV, and access control for homes and businesses across Middle Tennessee. Call ${COMPANY_PHONE_DISPLAY}.`,
+    description: `Burglar alarms, fire alarms, CCTV, access control, networking, structured wiring, and home automation for homes, churches, offices, and shops across Middle Tennessee. Call ${COMPANY_PHONE_DISPLAY}.`,
+    address: {
+      '@type': 'PostalAddress',
+      streetAddress: COMPANY_STREET,
+      addressLocality: COMPANY_CITY,
+      addressRegion: COMPANY_REGION,
+      postalCode: COMPANY_POSTAL_CODE,
+      addressCountry: 'US',
+    },
     areaServed: SERVICE_CITIES.map((name) => ({
       '@type': 'City',
       name,
       addressRegion: 'TN',
       addressCountry: 'US',
     })),
+    sameAs: [COMPANY_FACEBOOK_URL],
     knowsAbout: [
       'Burglar alarms',
       'Fire alarms',
@@ -268,6 +286,18 @@ export function buildLocalBusinessJsonLd() {
       'Structured wiring',
       'Home automation',
     ],
+    hasOfferCatalog: {
+      '@type': 'OfferCatalog',
+      name: 'Security and low-voltage installation',
+      itemListElement: SERVICES.map((service) => ({
+        '@type': 'Offer',
+        itemOffered: {
+          '@type': 'Service',
+          name: service.cardTitle,
+          url: canonicalUrl(service.path),
+        },
+      })),
+    },
   };
 }
 
@@ -315,4 +345,19 @@ export function toStaticNotFoundDocument(template, body) {
     body,
   });
   return html.replace(/<script type="module"[\s\S]*?<\/script>/gi, '');
+}
+
+/**
+ * Staff and customer app shell. Keeps the Vite bundle so the signed-in app
+ * can boot, and tells crawlers not to index the URL or follow it as a
+ * public page. No canonical is set, so this document cannot claim to be
+ * the homepage.
+ */
+export function toStaffAppDocument(template) {
+  return applySeoTemplate(template, {
+    title: `${COMPANY_NAME}`,
+    description: 'Customer and staff app for Christian Security Services. This page is not for public search.',
+    robots: 'noindex, nofollow',
+    body: '',
+  });
 }

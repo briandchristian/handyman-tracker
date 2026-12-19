@@ -75,6 +75,13 @@ describe('Build a bid walkthrough', () => {
     );
   });
 
+  test('the start screen does not tell the customer that part prices stay hidden', async () => {
+    renderPage();
+    expect(await screen.findByRole('heading', { name: 'Build a bid' })).toBeInTheDocument();
+    expect(screen.getByText('Answer one question at a time. You will see one total.')).toBeInTheDocument();
+    expect(screen.queryByText(/The price of each part stays hidden/i)).not.toBeInTheDocument();
+  });
+
   beforeEach(() => {
     axios.get.mockResolvedValue({ data: { steps: [doors, thermostat, cameras] } });
     axios.post.mockImplementation((url, body) => {

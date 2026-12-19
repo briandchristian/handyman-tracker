@@ -1,8 +1,10 @@
 /**
- * After `vite build`, render each public route to static HTML and write
- * sitemap.xml, robots.txt, and 404.html into dist/. Vercel serves the public
- * files as the first response. Unknown URLs miss every rewrite and are
- * answered with 404.html (HTTP 404, noindex, no app bundle).
+ * After `vite build`, save the SPA shell as app.html for staff routes, then
+ * render each public route to static HTML and write sitemap.xml, robots.txt,
+ * and 404.html into dist/. Vercel serves the public files as the first
+ * response. Staff URLs rewrite to app.html (noindex, no homepage canonical).
+ * Unknown URLs miss every rewrite and are answered with 404.html (HTTP 404,
+ * noindex, no app bundle).
  */
 
 process.env.VITE_DEV_NO_HTTPS = '1';
@@ -27,6 +29,11 @@ try {
   const { renderPublicPath } = await vite.ssrLoadModule('/src/seo/entry-server.jsx');
   const seo = await vite.ssrLoadModule('/src/seo/siteMetadata.js');
   const template = fs.readFileSync(path.join(root, 'dist', 'index.html'), 'utf8');
+  const staffHtml = seo.toStaffAppDocument(template);
+  if (!staffHtml.includes('noindex') || staffHtml.includes('rel="canonical"')) {
+    throw new Error('Staff app shell must be noindex and must not canonicalize');
+  }
+  fs.writeFileSync(path.join(root, 'dist', 'app.html'), staffHtml);
 
   const pages = [
     ...seo.INDEXABLE_PAGES.map((page) => ({ ...page, robots: 'index, follow' })),
@@ -68,7 +75,7 @@ try {
 
   fs.writeFileSync(path.join(root, 'dist', 'sitemap.xml'), seo.buildSitemapXml());
   fs.writeFileSync(path.join(root, 'dist', 'robots.txt'), seo.buildRobotsTxt());
-  console.log(`Prerendered ${pages.length} public pages, 404.html, and sitemap.xml`);
+  console.log(`Prerendered ${pages.length} public pages, app.html, 404.html, and sitemap.xml`);
 } catch (error) {
   exitCode = 1;
   console.error(error);

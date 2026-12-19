@@ -3,7 +3,7 @@
  *
  * Bing fetches https://www.christian-security-services.com/BingSiteAuth.xml
  * and checks the user code. The file name and body must stay as Bing issued
- * them. The SPA fallback must not replace the XML with index.html.
+ * them. The SPA fallback must not replace the XML with the homepage or the staff app shell.
  */
 
 const fs = require('fs');
@@ -29,11 +29,16 @@ describe('Bing site verification file', () => {
 
   test('is excluded from the SPA rewrite', () => {
     const config = JSON.parse(readUtf8('vercel.json'));
-    const spa = config.rewrites.find((rule) => rule.destination === '/index.html');
-    const rewrite = new RegExp(`^${spa.source}$`);
+    const matched = config.rewrites.filter((rule) => {
+      const pattern = rule.source
+        .replace(/:[A-Za-z0-9_]+/g, '[^/]+')
+        .replace(/\(\.\*\)/g, '.*');
+      return new RegExp(`^${pattern}$`).test(`/${FILE_NAME}`);
+    });
 
     expect(config.cleanUrls).not.toBe(true);
-    expect(rewrite.test(`/${FILE_NAME}`)).toBe(false);
-    expect(rewrite.test('/')).toBe(true);
+    expect(matched).toEqual([]);
+    expect(config.rewrites.some((rule) => rule.destination === '/index.html')).toBe(false);
+    expect(config.rewrites.find((rule) => rule.source === '/dashboard').destination).toBe('/app.html');
   });
 });

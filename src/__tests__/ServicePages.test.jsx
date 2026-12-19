@@ -51,6 +51,9 @@ describe('public service pages', () => {
     renderAt(path);
     expect(screen.getByRole('heading', { level: 1, name: heading })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /request a bid/i })).toHaveAttribute('href', '/bid');
+    const buildBidLinks = screen.getAllByRole('link', { name: /build a bid/i });
+    expect(buildBidLinks.length).toBeGreaterThanOrEqual(2);
+    expect(buildBidLinks.every((link) => link.getAttribute('href') === '/build-a-bid')).toBe(true);
   });
 
   test('service area names every city the company covers', () => {
@@ -74,7 +77,12 @@ describe('public service pages', () => {
   test('an old URL renders not-found instead of the homepage', () => {
     renderAt('/old-handyman-page');
     expect(screen.getByRole('heading', { level: 1, name: /page not found/i })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { level: 1, name: /security you can trust/i })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('heading', {
+        level: 1,
+        name: /licensed alarm and security installation/i,
+      })
+    ).not.toBeInTheDocument();
     expect(document.querySelector('meta[name="robots"]')).toHaveAttribute('content', 'noindex, follow');
     expect(document.querySelector('link[rel="canonical"]')).toBeNull();
   });
@@ -102,31 +110,21 @@ describe('public service pages', () => {
 
   test('homepage service cards link to the service pages and the service area', () => {
     renderAt('/');
-    const burglarCard = screen.getByRole('link', { name: /burglar alarms/i });
-    expect(burglarCard).toHaveAttribute('href', '/services/burglar-alarms');
+    const services = screen.getByTestId('marketing-services');
+    const burglarCard = services.querySelector('a[href="/services/burglar-alarms"]');
     expect(burglarCard).toHaveAccessibleName(/intrusion detection/i);
-    expect(screen.getByRole('link', { name: /fire alarms/i })).toHaveAttribute(
-      'href',
-      '/services/fire-alarms'
-    );
-    expect(screen.getByRole('link', { name: /cctv/i })).toHaveAttribute('href', '/services/cctv');
-    expect(screen.getByRole('link', { name: /access control/i })).toHaveAttribute(
-      'href',
-      '/services/access-control'
-    );
-    const networkingCard = screen.getByRole('link', { name: /networking/i });
-    expect(networkingCard).toHaveAttribute('href', '/services/networking');
+    expect(services.querySelector('a[href="/services/fire-alarms"]')).toBeTruthy();
+    expect(services.querySelector('a[href="/services/cctv"]')).toBeTruthy();
+    expect(services.querySelector('a[href="/services/access-control"]')).toBeTruthy();
+    const networkingCard = services.querySelector('a[href="/services/networking"]');
     expect(networkingCard.querySelector('svg')).toBeTruthy();
     expect(networkingCard).toHaveClass('border-emerald-200', 'shadow-md');
-    const wiringCard = screen.getByRole('link', { name: /structured wiring/i });
-    expect(wiringCard).toHaveAttribute('href', '/services/structured-wiring');
+    const wiringCard = services.querySelector('a[href="/services/structured-wiring"]');
     expect(wiringCard.querySelector('svg')).toBeTruthy();
-    const automationCard = screen.getByRole('link', { name: /home automation/i });
-    expect(automationCard).toHaveAttribute('href', '/services/home-automation');
+    const automationCard = services.querySelector('a[href="/services/home-automation"]');
     expect(automationCard.querySelector('svg')).toBeTruthy();
-    expect(screen.getByRole('link', { name: /service area/i })).toHaveAttribute(
-      'href',
-      '/service-area'
-    );
+    expect(
+      screen.getAllByRole('link', { name: /service area/i }).every((link) => link.getAttribute('href') === '/service-area')
+    ).toBe(true);
   });
 });

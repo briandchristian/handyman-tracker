@@ -4,6 +4,7 @@ import PublicNav from './PublicNav';
 import Seo from './Seo';
 
 import {
+  COMPANY_ADDRESS_LINE,
   COMPANY_NAME,
   COMPANY_PHONE_DISPLAY,
   COMPANY_PHONE_TEL,
@@ -208,12 +209,12 @@ const TRUST_ITEMS = [
 /**
 
  * Public marketing landing at /.
-
  * Dark hero with service cards, trust signals, and repeated CTAs for phone and desktop.
-
+ * The H1 names licensed alarm and security installation in Middle Tennessee.
+ * Hero service names link to the matching service pages.
+ * The page shows the Leoma street address, phone, and license.
  * Quote buttons say Custom Request and open /bid. The path stays /bid.
  * Build a Bid is its own entry and opens /build-a-bid.
-
  */
 
 export default function MarketingHome() {
@@ -224,7 +225,7 @@ export default function MarketingHome() {
 
       <Seo
         title="Christian Security Services | Middle Tennessee Alarms"
-        description="Licensed alarm contractor for burglar alarms, fire alarms, CCTV, and access control across Middle Tennessee. ID 2622. Call (931) 279-7879 or request a bid."
+        description="Licensed alarm contractor in Leoma for burglar alarms, fire alarms, CCTV, access control, networking, wiring, and home automation across Middle Tennessee. ID 2622. Call (931) 279-7879."
         path="/"
         jsonLd={buildLocalBusinessJsonLd()}
       />
@@ -282,21 +283,21 @@ export default function MarketingHome() {
 
               </p>
 
-              <h1 className="mt-4 text-3xl md:text-5xl font-bold leading-tight tracking-tight">
+              <h1 className="mt-4 text-3xl md:text-4xl font-bold leading-tight tracking-tight text-balance">
 
-                Security you can trust in Tennessee
+                Licensed alarm and security installation in Middle Tennessee
 
               </h1>
 
               <p className="mt-3 md:mt-5 text-lg md:text-xl text-slate-200 max-w-xl md:mx-auto">
 
-                Licensed alarm contracting for homes and businesses.
+                Licensed alarm contracting for homes, churches, offices, and shops.
 
               </p>
 
-              <p className="mt-3 text-slate-300 leading-relaxed max-w-xl md:mx-auto hidden md:block">
+              <p className="mt-3 text-slate-300 leading-relaxed max-w-xl md:mx-auto">
 
-                Burglar alarms, fire alarms, access control, CCTV, and monitoring.
+                Burglar alarms, fire alarms, access control, CCTV, networking, structured wiring, and home automation.
 
                 Tell us about your project and we will follow up with a professional bid.
 
@@ -380,6 +381,12 @@ export default function MarketingHome() {
 
               </p>
 
+              <p className="mt-2 text-sm text-slate-300">
+
+                {COMPANY_ADDRESS_LINE}
+
+              </p>
+
               <p className="mt-3 text-sm text-slate-300">
 
                 <Link to="/service-area" className="font-semibold text-emerald-300 underline decoration-emerald-500/50 underline-offset-4 hover:text-emerald-200">
@@ -400,15 +407,16 @@ export default function MarketingHome() {
 
                   (service) => (
 
-                    <li
+                    <li key={service.id}>
 
-                      key={service.id}
+                      <Link
+                        to={service.path}
+                        className="inline-flex rounded-full border border-white/15 bg-white/5 px-3 py-2 text-sm font-medium text-slate-100 backdrop-blur hover:bg-white/10"
+                      >
 
-                      className="rounded-full border border-white/15 bg-white/5 px-3 py-2 text-sm font-medium text-slate-100 backdrop-blur"
+                        {service.title}
 
-                    >
-
-                      {service.title}
+                      </Link>
 
                     </li>
 

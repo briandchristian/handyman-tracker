@@ -7,7 +7,7 @@
  * Trailing newlines are allowed; HTML wrappers, auth walls, and cross-domain
  * redirects are not. Vercel checks the filesystem before rewrites, and this
  * app also excludes the file from the SPA fallback so a catch-all rewrite
- * cannot replace the token with index.html.
+ * cannot replace the token with the homepage or the staff app shell.
  */
 
 const fs = require('fs');
@@ -21,13 +21,11 @@ function readUtf8(relativePath) {
   return fs.readFileSync(path.join(ROOT, relativePath), 'utf8');
 }
 
-function spaRewriteSource() {
-  const config = JSON.parse(readUtf8('vercel.json'));
-  const spa = config.rewrites.find((rule) => rule.destination === '/index.html');
-  if (!spa) {
-    throw new Error('SPA rewrite to /index.html is missing');
-  }
-  return spa.source;
+function rewriteMatches(source, pathname) {
+  const pattern = source
+    .replace(/:[A-Za-z0-9_]+/g, '[^/]+')
+    .replace(/\(\.\*\)/g, '.*');
+  return new RegExp(`^${pattern}$`).test(pathname);
 }
 
 describe('Google Search Console HTML file', () => {
@@ -42,14 +40,12 @@ describe('Google Search Console HTML file', () => {
 
   test('is excluded from the SPA rewrite and is not extension-stripped', () => {
     const config = JSON.parse(readUtf8('vercel.json'));
-    const source = spaRewriteSource();
-    const rewrite = new RegExp(`^${source}$`);
     const verificationPath = `/${FILE_NAME}`;
+    const matched = config.rewrites.filter((rule) => rewriteMatches(rule.source, verificationPath));
 
     expect(config.cleanUrls).not.toBe(true);
-    expect(rewrite.test(verificationPath)).toBe(false);
-    expect(rewrite.test('/')).toBe(true);
-    expect(rewrite.test('/request-bid')).toBe(true);
-    expect(rewrite.test('/api/health')).toBe(false);
+    expect(matched).toEqual([]);
+    expect(config.rewrites.some((rule) => rule.destination === '/index.html')).toBe(false);
+    expect(config.rewrites.find((rule) => rule.source === '/dashboard').destination).toBe('/app.html');
   });
 });

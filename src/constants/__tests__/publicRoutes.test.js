@@ -1,4 +1,4 @@
-import { isPublicPath, PUBLIC_PATHS } from '../publicRoutes';
+import { isPrivateAppPath, isPublicPath, PUBLIC_PATHS } from '../publicRoutes';
 
 describe('publicRoutes', () => {
   test('marks marketing, bid, and login as public', () => {
@@ -9,5 +9,12 @@ describe('publicRoutes', () => {
     expect(isPublicPath('/login')).toBe(true);
     expect(isPublicPath('/privacy-policy')).toBe(true);
     expect(isPublicPath('/dashboard')).toBe(false);
+  });
+
+  test('treats signed-in app routes as private and leaves unknown URLs public', () => {
+    expect(isPrivateAppPath('/dashboard')).toBe(true);
+    expect(isPrivateAppPath('/customers/abc/jobs/1')).toBe(true);
+    expect(isPrivateAppPath('/old-handyman-page')).toBe(false);
+    expect(isPrivateAppPath('/services/burglar-alarms')).toBe(false);
   });
 });

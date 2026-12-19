@@ -22,6 +22,28 @@ describe('PublicFooter', () => {
     delete window.updateUserPrivacyPreferences;
   });
 
+  test('lists the public NAP and links to services, the service area, and both bid paths', () => {
+    renderFooter();
+
+    expect(screen.getByText(/54 Purcell Road/i)).toBeInTheDocument();
+    expect(screen.getByText(/Leoma, TN 38468/i)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /\(931\) 279-7879/ })).toHaveAttribute(
+      'href',
+      'tel:+19312797879'
+    );
+    expect(screen.getByRole('link', { name: /^burglar alarms$/i })).toHaveAttribute(
+      'href',
+      '/services/burglar-alarms'
+    );
+    expect(screen.getByRole('link', { name: /^networking$/i })).toHaveAttribute(
+      'href',
+      '/services/networking'
+    );
+    expect(screen.getByRole('link', { name: /service area/i })).toHaveAttribute('href', '/service-area');
+    expect(screen.getByRole('link', { name: /custom request/i })).toHaveAttribute('href', '/bid');
+    expect(screen.getByRole('link', { name: /build a bid/i })).toHaveAttribute('href', '/build-a-bid');
+  });
+
   test('places Your Privacy Choices beside the privacy policy link', () => {
     renderFooter();
 

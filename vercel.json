@@ -70,75 +70,149 @@
     },
     {
       "source": "/dashboard",
-      "destination": "/index.html"
+      "destination": "/app.html"
     },
     {
       "source": "/customer",
-      "destination": "/index.html"
+      "destination": "/app.html"
     },
     {
       "source": "/customers",
-      "destination": "/index.html"
+      "destination": "/app.html"
     },
     {
       "source": "/customers/:customerId",
-      "destination": "/index.html"
+      "destination": "/app.html"
     },
     {
       "source": "/customers/:customerId/jobs/:jobId",
-      "destination": "/index.html"
+      "destination": "/app.html"
     },
     {
       "source": "/installation-history",
-      "destination": "/index.html"
+      "destination": "/app.html"
     },
     {
       "source": "/projects/:customerId/:projectId",
-      "destination": "/index.html"
+      "destination": "/app.html"
     },
     {
       "source": "/admin/users",
-      "destination": "/index.html"
+      "destination": "/app.html"
     },
     {
       "source": "/admin/bid-alerts",
-      "destination": "/index.html"
+      "destination": "/app.html"
     },
     {
       "source": "/suppliers",
-      "destination": "/index.html"
+      "destination": "/app.html"
     },
     {
       "source": "/purchase-orders",
-      "destination": "/index.html"
+      "destination": "/app.html"
     },
     {
       "source": "/inventory",
-      "destination": "/index.html"
+      "destination": "/app.html"
     },
     {
       "source": "/quick-picks",
-      "destination": "/index.html"
+      "destination": "/app.html"
     },
     {
       "source": "/bid-template",
-      "destination": "/index.html"
+      "destination": "/app.html"
     },
     {
       "source": "/accounting",
-      "destination": "/index.html"
+      "destination": "/app.html"
     },
     {
       "source": "/subcontractor",
-      "destination": "/index.html"
+      "destination": "/app.html"
     },
     {
       "source": "/subcontractor/new",
-      "destination": "/index.html"
+      "destination": "/app.html"
     },
     {
       "source": "/subcontractor/:workOrderId",
-      "destination": "/index.html"
+      "destination": "/app.html"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/app.html",
+      "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }]
+    },
+    {
+      "source": "/dashboard",
+      "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }]
+    },
+    {
+      "source": "/customer",
+      "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }]
+    },
+    {
+      "source": "/customers",
+      "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }]
+    },
+    {
+      "source": "/customers/:customerId",
+      "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }]
+    },
+    {
+      "source": "/customers/:customerId/jobs/:jobId",
+      "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }]
+    },
+    {
+      "source": "/installation-history",
+      "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }]
+    },
+    {
+      "source": "/projects/:customerId/:projectId",
+      "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }]
+    },
+    {
+      "source": "/admin/:path*",
+      "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }]
+    },
+    {
+      "source": "/suppliers",
+      "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }]
+    },
+    {
+      "source": "/purchase-orders",
+      "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }]
+    },
+    {
+      "source": "/inventory",
+      "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }]
+    },
+    {
+      "source": "/quick-picks",
+      "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }]
+    },
+    {
+      "source": "/bid-template",
+      "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }]
+    },
+    {
+      "source": "/accounting",
+      "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }]
+    },
+    {
+      "source": "/subcontractor",
+      "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }]
+    },
+    {
+      "source": "/subcontractor/new",
+      "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }]
+    },
+    {
+      "source": "/subcontractor/:workOrderId",
+      "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }]
     }
   ],
   "functions": {
