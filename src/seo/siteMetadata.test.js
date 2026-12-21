@@ -58,10 +58,11 @@ describe('public search metadata', () => {
         `${SITE_ORIGIN}/services/networking`,
         `${SITE_ORIGIN}/services/structured-wiring`,
         `${SITE_ORIGIN}/services/home-automation`,
+        `${SITE_ORIGIN}/services/church-security`,
         `${SITE_ORIGIN}/privacy-policy`,
       ])
     );
-    expect(xml).toContain('<lastmod>2026-12-19</lastmod>');
+    expect(xml).toContain('<lastmod>2026-12-21</lastmod>');
     expect(xml).not.toMatch(/\/login|\/dashboard|\/customers|\/api\//);
     expect(new Set(INDEXABLE_PAGES.map((page) => page.title)).size).toBe(INDEXABLE_PAGES.length);
     expect(new Set(INDEXABLE_PAGES.map((page) => page.description)).size).toBe(
@@ -113,7 +114,9 @@ describe('public search metadata', () => {
       'Networking',
       'Structured wiring',
       'Home automation',
+      'Church security',
     ]);
+    expect(data.knowsAbout).toContain('Church security');
     expect(served).toEqual(expect.arrayContaining(CITIES));
     expect(served).toHaveLength(CITIES.length);
     expect(SERVICE_REGIONS.flatMap((region) => region.cities)).toEqual(

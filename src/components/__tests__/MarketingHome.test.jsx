@@ -70,6 +70,8 @@ describe('MarketingHome', () => {
     expect(heroServices.querySelector('a[href="/services/burglar-alarms"]')).toBeTruthy();
     expect(heroServices.querySelector('a[href="/services/networking"]')).toBeTruthy();
     expect(heroServices.querySelector('a[href="/services/home-automation"]')).toBeTruthy();
+    expect(heroServices.querySelector('a[href="/services/church-security"]')).toBeTruthy();
+    expect(screen.getByTestId('marketing-services').querySelector('a[href="/services/church-security"]')).toBeTruthy();
     expect(screen.getByTestId('marketing-services').querySelector('a[href="/services/burglar-alarms"]')).toHaveClass(
       'border-emerald-200',
       'shadow-md'

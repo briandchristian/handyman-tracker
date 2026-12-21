@@ -69,6 +69,10 @@
       "destination": "/services/home-automation/index.html"
     },
     {
+      "source": "/services/church-security",
+      "destination": "/services/church-security/index.html"
+    },
+    {
       "source": "/dashboard",
       "destination": "/app.html"
     },

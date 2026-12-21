@@ -31,6 +31,7 @@ import {
   runningTotal,
   starterBuildBidSteps,
   stepsForBuildBidSelection,
+  crawlableBuildBidQuestions,
 } from '../buildBid';
 
 const door = {
@@ -78,6 +79,34 @@ function ready(step, pick) {
 }
 
 describe('build a bid', () => {
+  test('crawlable questions are the public wording search engines can read before Start', () => {
+    expect(crawlableBuildBidQuestions().map((step) => step.question)).toEqual([
+      'How many Keypads do you want?',
+      'How many doors do you have?',
+      'How many motion detectors do you need?',
+      'How many smoke detectors do you need?',
+      'How many glassbreak detectors do you need?',
+      'Do you need a thermostat?',
+      'How many cameras do you need?',
+    ]);
+    expect(crawlableBuildBidQuestions()[1].explanation).toBe(
+      'Count the egress doors people use to enter or leave the building.'
+    );
+    expect(Object.keys(crawlableBuildBidQuestions()[0]).sort()).toEqual(['explanation', 'question']);
+
+    expect(crawlableBuildBidQuestions([
+      {
+        question: ' How many doors? ',
+        explanation: ' Egress doors. ',
+        line: 'Door contacts on the egress doors.',
+        sku: 'DC-1',
+        paid: 13,
+        price: 32.5,
+      },
+    ])).toEqual([{ question: 'How many doors?', explanation: 'Egress doors.' }]);
+    expect(crawlableBuildBidQuestions([])).toEqual([]);
+  });
+
   test('starter questions start with the keypad, then doors, motion, smoke, glass, a thermostat, and cameras', () => {
     const steps = starterBuildBidSteps();
 

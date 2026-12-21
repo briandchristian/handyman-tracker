@@ -35,6 +35,10 @@ describe('PublicFooter', () => {
       'href',
       '/services/burglar-alarms'
     );
+    expect(screen.getByRole('link', { name: /^church security$/i })).toHaveAttribute(
+      'href',
+      '/services/church-security'
+    );
     expect(screen.getByRole('link', { name: /^networking$/i })).toHaveAttribute(
       'href',
       '/services/networking'

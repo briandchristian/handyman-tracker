@@ -7,11 +7,13 @@ import {
   COMPANY_PHONE_DISPLAY,
   COMPANY_PHONE_TEL,
 } from '../constants/companyContact';
-import { SERVICES, SITE_ORIGIN, canonicalUrl } from '../seo/siteMetadata';
+import { SERVICES, SITE_ORIGIN, canonicalUrl, relatedServices } from '../seo/siteMetadata';
 
 /**
  * One indexable page per service. Copy is specific to the trade.
- * Each page links to Custom Request, Build a Bid, the service area, and the phone.
+ * Each page lists related services and answers a few questions.
+ * The other service pages link to church security.
+ * Each page also links to Custom Request, Build a Bid, the service area, and the phone.
  * Unknown slugs use the shared not-found page (noindex, no canonical).
  * They are not listed in the sitemap, and the host returns 404.html for them.
  */
@@ -23,20 +25,37 @@ export default function ServiceDetail() {
     return <NotFound />;
   }
 
+  const faqs = Array.isArray(service.faqs) ? service.faqs : [];
+  const related = relatedServices(service);
   const jsonLd = {
     '@context': 'https://schema.org',
-    '@type': 'Service',
-    name: service.h1,
-    serviceType: service.cardTitle,
-    description: service.description,
-    url: canonicalUrl(service.path),
-    provider: {
-      '@type': 'HomeAndConstructionBusiness',
-      name: COMPANY_NAME,
-      url: `${SITE_ORIGIN}/`,
-      telephone: '+1-931-279-7879',
-    },
-    areaServed: 'Middle Tennessee',
+    '@graph': [
+      {
+        '@type': 'Service',
+        name: service.h1,
+        serviceType: service.cardTitle,
+        description: service.description,
+        url: canonicalUrl(service.path),
+        provider: {
+          '@type': 'HomeAndConstructionBusiness',
+          name: COMPANY_NAME,
+          url: `${SITE_ORIGIN}/`,
+          telephone: '+1-931-279-7879',
+        },
+        areaServed: 'Middle Tennessee',
+      },
+      {
+        '@type': 'FAQPage',
+        mainEntity: faqs.map((faq) => ({
+          '@type': 'Question',
+          name: faq.question,
+          acceptedAnswer: {
+            '@type': 'Answer',
+            text: faq.answer,
+          },
+        })),
+      },
+    ],
   };
 
   return (
@@ -59,6 +78,33 @@ export default function ServiceDetail() {
             <p key={paragraph}>{paragraph}</p>
           ))}
         </div>
+        {related.length ? (
+          <section className="mt-10" aria-labelledby="related-services">
+            <h2 id="related-services" className="text-xl font-bold text-slate-900">Related services</h2>
+            <ul className="mt-3 space-y-2">
+              {related.map((item) => (
+                <li key={item.slug}>
+                  <Link to={item.path} className="font-semibold text-emerald-700 hover:text-emerald-800">
+                    {item.cardTitle}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+        {faqs.length ? (
+          <section className="mt-10" aria-labelledby="service-questions">
+            <h2 id="service-questions" className="text-xl font-bold text-slate-900">Questions</h2>
+            <div className="mt-4 space-y-6">
+              {faqs.map((faq) => (
+                <div key={faq.question}>
+                  <h3 className="text-lg font-semibold text-slate-900">{faq.question}</h3>
+                  <p className="mt-2 text-slate-700 leading-relaxed">{faq.answer}</p>
+                </div>
+              ))}
+            </div>
+          </section>
+        ) : null}
         <p className="mt-8">
           <Link to="/service-area" className="font-semibold text-emerald-700 hover:text-emerald-800">
             See the Middle Tennessee service area

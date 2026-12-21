@@ -3,6 +3,8 @@
  * Each service has its own heading and copy. The service-area page names the
  * Middle Tennessee cities in original regional copy, not a duplicated city
  * template. Homepage service cards link to those pages.
+ * Church security is its own page. Every other service page links to it
+ * and each service page answers its own questions.
  */
 
 import { render, screen } from '@testing-library/react';
@@ -47,6 +49,7 @@ describe('public service pages', () => {
     ['/services/networking', /network installation/i],
     ['/services/structured-wiring', /structured wiring/i],
     ['/services/home-automation', /home automation/i],
+    ['/services/church-security', /^church security$/i],
   ])('%s has its own heading', (path, heading) => {
     renderAt(path);
     expect(screen.getByRole('heading', { level: 1, name: heading })).toBeInTheDocument();
@@ -106,6 +109,47 @@ describe('public service pages', () => {
       'href',
       'https://www.christian-security-services.com/services/burglar-alarms'
     );
+  });
+
+  const OTHER_SERVICES = [
+    '/services/burglar-alarms',
+    '/services/fire-alarms',
+    '/services/cctv',
+    '/services/access-control',
+    '/services/networking',
+    '/services/structured-wiring',
+    '/services/home-automation',
+  ];
+
+  test('church security is indexable, answers the query, and links to the systems a church uses', () => {
+    renderAt('/services/church-security');
+    expect(screen.getByRole('heading', { level: 1, name: /^church security$/i })).toBeInTheDocument();
+    expect(document.querySelector('meta[name="robots"]')).toHaveAttribute('content', 'index, follow');
+    expect(document.querySelector('link[rel="canonical"]')).toHaveAttribute(
+      'href',
+      'https://www.christian-security-services.com/services/church-security'
+    );
+    expect(screen.getByRole('heading', { level: 3, name: /what does church security include/i })).toBeInTheDocument();
+    const main = screen.getByRole('main');
+    for (const href of ['/services/burglar-alarms', '/services/fire-alarms', '/services/cctv', '/services/access-control']) {
+      expect(main.querySelector(`a[href="${href}"]`)).toBeTruthy();
+    }
+    const data = JSON.parse(document.querySelector('script[type="application/ld+json"]').textContent);
+    const faq = data['@graph'].find((node) => node['@type'] === 'FAQPage');
+    expect(faq.mainEntity.length).toBeGreaterThanOrEqual(2);
+    expect(faq.mainEntity[0]['@type']).toBe('Question');
+    expect(faq.mainEntity[0].acceptedAnswer['@type']).toBe('Answer');
+  });
+
+  test.each(OTHER_SERVICES)('%s links to church security and answers its own questions', (path) => {
+    renderAt(path);
+    const main = screen.getByRole('main');
+    expect(main.querySelector('a[href="/services/church-security"]')).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 2, name: /^questions$/i })).toBeInTheDocument();
+    expect(main.querySelectorAll('h3').length).toBeGreaterThanOrEqual(2);
+    const data = JSON.parse(document.querySelector('script[type="application/ld+json"]').textContent);
+    const faq = data['@graph'].find((node) => node['@type'] === 'FAQPage');
+    expect(faq.mainEntity.map((item) => item.name).join(' ')).not.toMatch(/what does church security include/i);
   });
 
   test('homepage service cards link to the service pages and the service area', () => {

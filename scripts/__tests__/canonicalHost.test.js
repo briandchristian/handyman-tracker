@@ -46,6 +46,7 @@ describe('canonical host routing', () => {
         '/services/networking -> /services/networking/index.html',
         '/services/structured-wiring -> /services/structured-wiring/index.html',
         '/services/home-automation -> /services/home-automation/index.html',
+        '/services/church-security -> /services/church-security/index.html',
       ])
     );
 

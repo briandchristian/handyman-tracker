@@ -11,6 +11,8 @@
  * Burglar alarm, Cameras, and Access Control. Staff can rename, add, and remove them.
  * A chosen system with no priced quick picks continues to Custom Request.
  * Staff start from the starter questions, keypad first, and attach a quick pick to each.
+ * Search engines read those questions on the start screen, in the first HTML
+ * response. That copy has the question and the explanation only.
  * A yes or no question is one device or none.
  * A count of 0 is a finished answer. It opens the package page.
  * That page shows the company header, the kept sentences, what is included, and one total.
@@ -170,6 +172,21 @@ export function starterBuildBidSteps() {
     if (!checked.ok) throw new Error(checked.error);
     return checked.value;
   });
+}
+
+/**
+ * Questions a search engine can read on the start screen.
+ * A missing list uses the starter wording. An empty list stays empty.
+ * The printed bid line, part numbers, and prices stay off.
+ */
+export function crawlableBuildBidQuestions(steps) {
+  const source = Array.isArray(steps) ? steps : starterBuildBidSteps();
+  return source
+    .map((step) => ({
+      question: String(step?.question || '').trim(),
+      explanation: String(step?.explanation || '').trim(),
+    }))
+    .filter((step) => step.question);
 }
 
 export function attachQuickPick(step, pick) {

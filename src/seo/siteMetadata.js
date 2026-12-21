@@ -8,6 +8,8 @@
  * no canonical pointing at the homepage. Unknown URLs are a separate 404
  * document: noindex in the first HTML response, with no canonical pointing
  * at the homepage. lastmod changes only when this public copy changes.
+ * Church security is its own page. Each service page names related work
+ * and answers a few questions. The other service pages link to it.
  */
 
 import {
@@ -21,7 +23,7 @@ import {
 } from '../constants/companyContact';
 
 export const SITE_ORIGIN = 'https://www.christian-security-services.com';
-export const CONTENT_UPDATED = '2026-12-19';
+export const CONTENT_UPDATED = '2026-12-21';
 export const LICENSE_ID = '2622';
 export const PHONE_E164 = '+1-931-279-7879';
 
@@ -73,6 +75,24 @@ export const SERVICES = [
       'Monitoring, app alerts, and how the system behaves when you arm it are part of the same bid. If you already have wiring or a panel, say so when you request a quote and we will inspect what can stay.',
       'Christian Security Services is Tennessee alarm contracting company ID 2622. We install across the Middle Tennessee towns listed on our service area page, from Selmer and Savannah north through Columbia to Franklin and Nashville.',
     ],
+    related: ['church-security', 'fire-alarms', 'cctv', 'access-control'],
+    faqs: [
+      {
+        question: 'Do you install burglar alarms in churches?',
+        answer:
+          'Yes. The sanctuary, offices, and classrooms can share one panel. The church security page describes that layout, including cameras and door schedules.',
+      },
+      {
+        question: 'Can I keep the panel I already have?',
+        answer:
+          'If the wiring and the panel are sound, we inspect them and bid what can stay. Say so when you request the quote.',
+      },
+      {
+        question: 'Is monitoring part of the burglar alarm bid?',
+        answer:
+          'Yes. App alerts and how the system behaves when you arm it are in the same bid as the sensors and the panel.',
+      },
+    ],
   },
   {
     slug: 'fire-alarms',
@@ -87,6 +107,24 @@ export const SERVICES = [
       'Fire alarm work covers smoke and heat detection, notification appliances, and the panel that supervises them. Churches, offices, retail, and houses each need a different layout. We walk the site, identify the devices, and price the installation before work starts.',
       'We design to the conditions of the building and coordinate with the authority having jurisdiction when a review or acceptance test is required. Bring drawings or photos with the bid request if you have them.',
       'The same licensed team handles burglar, camera, and access projects, so a building that needs more than one system can be bid together. License ID 2622.',
+    ],
+    related: ['church-security', 'burglar-alarms', 'access-control'],
+    faqs: [
+      {
+        question: 'Do churches need a different fire alarm layout than a house?',
+        answer:
+          'Yes. A sanctuary, classrooms, and offices are not laid out like a residence. We walk the building and price the devices before work starts.',
+      },
+      {
+        question: 'Will the fire marshal need to see the system?',
+        answer:
+          'When the site requires a review or an acceptance test, we coordinate with the authority having jurisdiction. Bring drawings or photos with the bid request if you have them.',
+      },
+      {
+        question: 'Can fire detection be bid with the burglar alarm?',
+        answer:
+          'Yes. The same crew bids fire, burglar, and cameras together, including for a church.',
+      },
     ],
   },
   {
@@ -103,6 +141,24 @@ export const SERVICES = [
       'Lighting, camera height, and what the lens can actually see decide whether the system is useful. We look at those on site instead of selling a fixed package.',
       'Service covers the same Middle Tennessee area as our alarm work, including Tullahoma, Winchester, Columbia, Franklin, and Nashville, and the southern towns from Selmer to Pulaski.',
     ],
+    related: ['church-security', 'access-control', 'burglar-alarms'],
+    faqs: [
+      {
+        question: 'Where should cameras look at a church?',
+        answer:
+          'Doors, the parking lot, and the entries people actually use. Camera height and what the lens can see are decided on site, not from a fixed package.',
+      },
+      {
+        question: 'How long is the video kept?',
+        answer:
+          'The bid names the views and how long the recorder holds them, and whether the cameras stand alone or tie into the alarm.',
+      },
+      {
+        question: 'Can I watch the cameras on a phone?',
+        answer:
+          'Yes. Remote viewing is part of the system when you want it. Monitoring is available when a person should be notified, not only a recording after the fact.',
+      },
+    ],
   },
   {
     slug: 'access-control',
@@ -117,6 +173,24 @@ export const SERVICES = [
       'Access control replaces shared keys on the doors that need a record of who entered. We install readers, locks or strikes, and credentials for offices, churches, clinics, and retail back rooms. The system can cover one employee entrance or several doors with schedules.',
       'Tell us which doors should lock on a schedule, which need a buzzer, and whether you want the access system connected to the alarm. We include that in the bid.',
       'Installation is by Christian Security Services, Tennessee alarm contracting company ID 2622, throughout the service area from Waynesboro and Hohenwald to Shelbyville, Franklin, and Nashville.',
+    ],
+    related: ['church-security', 'cctv', 'burglar-alarms'],
+    faqs: [
+      {
+        question: 'Can a church unlock the lobby for service and keep the offices locked?',
+        answer:
+          'Yes. Schedules can leave the lobby open for worship and keep the offices and classrooms locked. A weeknight group can still be let in on its own schedule.',
+      },
+      {
+        question: 'Do you replace every lock?',
+        answer:
+          'No. We cover the doors that need a record of who entered. The others can stay as they are. Tell us which doors need a reader, a schedule, or a buzzer.',
+      },
+      {
+        question: 'Can the doors lock when the alarm is armed?',
+        answer:
+          'Yes. Say so in the bid request and we will include the connection between the access system and the alarm.',
+      },
     ],
   },
   {
@@ -133,6 +207,24 @@ export const SERVICES = [
       'The bid names the drops, the closet or rack, and whether the system stands alone or ties into cameras and the alarm. If wiring is already in the walls, say so when you request a quote and we will inspect what can stay.',
       'Christian Security Services is Tennessee alarm contracting company ID 2622. We install across the Middle Tennessee towns listed on our service area page, from Selmer and Savannah north through Columbia to Franklin and Nashville.',
     ],
+    related: ['church-security', 'cctv', 'structured-wiring'],
+    faqs: [
+      {
+        question: 'Will the cameras slow down the church Wi-Fi?',
+        answer:
+          'The network is planned so the video and the office computers are not fighting over one weak link. The bid names the drops, the switch, and the wireless access points.',
+      },
+      {
+        question: 'Can you use cable that is already in the walls?',
+        answer:
+          'If it tests out, we keep it. Tell us about existing wiring when you request the quote and we will inspect what can stay.',
+      },
+      {
+        question: 'Does the network include the alarm communicator?',
+        answer:
+          'It can. We place the closet so the cameras and the alarm both have a path, in a church, a house, or a shop.',
+      },
+    ],
   },
   {
     slug: 'structured-wiring',
@@ -147,6 +239,24 @@ export const SERVICES = [
       'Structured wiring is the cable in the walls: data, phone, and TV runs brought back to one panel or closet. New houses, remodels, churches, and shops are easier to finish when those runs are in place before the drywall closes. We pull, terminate, and label the cables, and we leave a path for the next device.',
       'The bid names which rooms get a drop, what cable type, and where the panel sits. Bring drawings or photos with the bid request if you have them. We walk the site when the walls are open and when they are not.',
       'The same licensed team handles burglar, camera, and access projects, so a building that needs wiring and a security system can be bid together. License ID 2622.',
+    ],
+    related: ['church-security', 'networking', 'cctv'],
+    faqs: [
+      {
+        question: 'When should a church pull new cable?',
+        answer:
+          'Before the drywall closes on a remodel or a new wing, and anytime a camera or a data drop has no path to the closet.',
+      },
+      {
+        question: 'What gets labeled?',
+        answer:
+          'Each run, at the room and at the closet, so the next phone, TV, or camera has a home. The bid names the rooms, the cable type, and where the panel sits.',
+      },
+      {
+        question: 'Can the wiring and the security system be one bid?',
+        answer:
+          'Yes. The same licensed crew prices the cable and the security system together. License ID 2622.',
+      },
     ],
   },
   {
@@ -163,8 +273,67 @@ export const SERVICES = [
       'Tell us which rooms should follow a schedule, which doors should lock when the alarm arms, and whether you already have switches or a thermostat you want to keep. We include that in the bid.',
       'Installation is by Christian Security Services, Tennessee alarm contracting company ID 2622, throughout the service area from Waynesboro and Hohenwald to Shelbyville, Franklin, and Nashville.',
     ],
+    related: ['church-security', 'access-control', 'burglar-alarms'],
+    faqs: [
+      {
+        question: 'Can the lights follow the alarm?',
+        answer:
+          'Yes. Arming can set the lights and the locks when you want that, in a house or a small office. Tell us which rooms should follow a schedule.',
+      },
+      {
+        question: 'Will you keep the thermostat I already have?',
+        answer:
+          'If it can stay, we say so in the bid. Tell us what you already own when you request the quote.',
+      },
+      {
+        question: 'Is home automation only for houses?',
+        answer:
+          'Houses and small offices. A church that wants schedules on lights and locks is bid with the access system on the church security page.',
+      },
+    ],
+  },
+  {
+    slug: 'church-security',
+    path: '/services/church-security',
+    cardTitle: 'Church security',
+    h1: 'Church security',
+    title: 'Church Security | Christian Security Services',
+    description:
+      'Church security for sanctuaries, offices, and classrooms across Middle Tennessee. Alarms, cameras, and controlled doors. License ID 2622. Call (931) 279-7879.',
+    lead: 'Security for the sanctuary, the offices, and the doors people use during the week, planned as one system.',
+    paragraphs: [
+      'A church is open for worship and closed, or partly closed, the rest of the week. Church security covers the doors people use, the offices and classrooms, and the cameras that watch the parking lot and the entries. We lay out the burglar alarm, the cameras, and the door control for that pattern instead of handing over a house package.',
+      'Sunday can leave the lobby unlocked while the offices stay on a schedule. Weeknights can lock the building and still let a scheduled group in. Fire detection belongs in the same conversation when the sanctuary, the nursery, or the classrooms need it. Tell us which doors, which rooms, and whether you already have wiring or a panel.',
+      'Christian Security Services is Tennessee alarm contracting company ID 2622. We install church security across the Middle Tennessee towns on our service area page, from Selmer and Savannah north through Columbia to Franklin and Nashville.',
+    ],
+    related: ['burglar-alarms', 'fire-alarms', 'cctv', 'access-control'],
+    faqs: [
+      {
+        question: 'What does church security include?',
+        answer:
+          'The burglar alarm, cameras, and controlled doors for the sanctuary, offices, and classrooms. Fire detection is included when the building needs it. One bid can cover the systems you choose.',
+      },
+      {
+        question: 'Can the doors stay open on Sunday and lock during the week?',
+        answer:
+          'Yes. Access schedules can unlock the lobby for services and lock the offices and classrooms on the days you set. A scheduled group can still get in on a weeknight.',
+      },
+      {
+        question: 'Do you install church security in Middle Tennessee?',
+        answer:
+          'Yes. Christian Security Services, Tennessee alarm contracting company ID 2622, installs from Selmer and Savannah through Columbia to Franklin and Nashville.',
+      },
+    ],
   },
 ];
+
+/** Other service pages named on this one. A missing slug is left out. */
+export function relatedServices(service) {
+  const slugs = Array.isArray(service?.related) ? service.related : [];
+  return slugs
+    .map((slug) => SERVICES.find((item) => item.slug === slug))
+    .filter((item) => item && item.slug !== service?.slug);
+}
 
 export const INDEXABLE_PAGES = [
   {
@@ -261,7 +430,7 @@ export function buildLocalBusinessJsonLd() {
     telephone: PHONE_E164,
     image: `${SITE_ORIGIN}/logo.png`,
     identifier: `Tennessee alarm contracting company ID ${LICENSE_ID}`,
-    description: `Burglar alarms, fire alarms, CCTV, access control, networking, structured wiring, and home automation for homes, churches, offices, and shops across Middle Tennessee. Call ${COMPANY_PHONE_DISPLAY}.`,
+    description: `Burglar alarms, fire alarms, CCTV, access control, networking, structured wiring, home automation, and church security for homes, churches, offices, and shops across Middle Tennessee. Call ${COMPANY_PHONE_DISPLAY}.`,
     address: {
       '@type': 'PostalAddress',
       streetAddress: COMPANY_STREET,
@@ -285,6 +454,7 @@ export function buildLocalBusinessJsonLd() {
       'Networking',
       'Structured wiring',
       'Home automation',
+      'Church security',
     ],
     hasOfferCatalog: {
       '@type': 'OfferCatalog',

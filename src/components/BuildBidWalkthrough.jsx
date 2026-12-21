@@ -13,6 +13,8 @@
  * After it is sent, the page shows the success message and a Home button.
  * More than 4 cameras asks for a custom bid and is left out of the total.
  * Search engines may list this page. The title and description match the sitemap.
+ * The start screen prints the questions in the first HTML response. A failed
+ * load leaves that text in place. The load error appears only after Start.
  */
 import { useEffect, useState } from 'react';
 import axios from 'axios';
@@ -23,7 +25,7 @@ import FormStatus from './FormStatus';
 import Seo from './Seo';
 import { COMPANY_NAME } from '../constants/companyContact';
 import { formatPhoneNumber } from '../utils/phoneFormat';
-import { BUILD_BID_PRICE_DISCLAIMER, BUILD_BID_SYSTEMS, normalizeBuildBidCategories, offeredBuildBidSystems, stepsForBuildBidSelection } from '../utils/buildBid';
+import { BUILD_BID_PRICE_DISCLAIMER, BUILD_BID_SYSTEMS, crawlableBuildBidQuestions, normalizeBuildBidCategories, offeredBuildBidSystems, stepsForBuildBidSelection } from '../utils/buildBid';
 import { finishCookie, finishVisitorToRecord } from '../utils/buildBidFinish';
 
 function PackageOffer({ offer, onBack, onSubmit }) {
@@ -145,6 +147,7 @@ export default function BuildBidWalkthrough() {
   const [total, setTotal] = useState(0);
   const [error, setError] = useState('');
   const [loadError, setLoadError] = useState('');
+  const [loadFailed, setLoadFailed] = useState(false);
   const [showingOffer, setShowingOffer] = useState(false);
   const [requesting, setRequesting] = useState(false);
   const [packageOffer, setPackageOffer] = useState(null);
@@ -170,7 +173,7 @@ export default function BuildBidWalkthrough() {
         setSystems(offeredBuildBidSystems(res.data?.systems, catalog));
       } catch (err) {
         console.error('Error loading build-a-bid questions:', err);
-        if (!cancelled) setLoadError('Failed to load the questions.');
+        if (!cancelled) setLoadFailed(true);
       }
     })();
     return () => {
@@ -297,6 +300,9 @@ export default function BuildBidWalkthrough() {
   };
 
   const step = active[index] || null;
+  const preview = started || (Array.isArray(steps) && steps.length === 0)
+    ? []
+    : crawlableBuildBidQuestions(steps);
 
   return (
     <>
@@ -311,14 +317,38 @@ export default function BuildBidWalkthrough() {
         subtitle="Answer one question at a time. You will see one total."
         contentTestId="build-bid-main"
       >
-        {loadError ? <p role="alert">{loadError}</p> : null}
-        {steps && steps.length === 0 && !started ? (
-          <p className="text-slate-200">No questions are ready yet.</p>
-        ) : null}
-        {steps && !started ? (
-          <button type="button" className="btn-primary min-h-11 w-full" onClick={() => setStarted(true)}>
-            Start
-          </button>
+        {!started ? (
+          <div className="space-y-4">
+            {preview.length ? (
+              <ul className="space-y-3 text-left" aria-label="Questions">
+                {preview.map((item, index) => (
+                  <li key={`${item.question}-${index}`}>
+                    <p className="font-semibold text-white">{item.question}</p>
+                    {item.explanation ? <p className="mt-1 text-sm text-slate-200">{item.explanation}</p> : null}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            {steps && steps.length === 0 ? (
+              <p className="text-slate-200">No questions are ready yet.</p>
+            ) : null}
+            {loadError ? <p role="alert">{loadError}</p> : null}
+            {(steps || loadFailed) ? (
+              <button
+                type="button"
+                className="btn-primary min-h-11 w-full"
+                onClick={() => {
+                  if (loadFailed || steps == null) {
+                    setLoadError('Failed to load the questions.');
+                    return;
+                  }
+                  setStarted(true);
+                }}
+              >
+                Start
+              </button>
+            ) : null}
+          </div>
         ) : null}
         {started && choosing ? (
           <div className="space-y-4">

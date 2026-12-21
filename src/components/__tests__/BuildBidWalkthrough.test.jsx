@@ -75,6 +75,22 @@ describe('Build a bid walkthrough', () => {
     );
   });
 
+  test('a failed load keeps the questions on the start screen until Start', async () => {
+    const user = userEvent.setup();
+    axios.get.mockRejectedValue(new Error('network'));
+    renderPage();
+
+    expect(await screen.findByText('How many doors do you have?')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Start' })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByText('Failed to load the questions.')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Start' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Failed to load the questions.');
+    expect(screen.getByText('How many doors do you have?')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'What are you looking for?' })).not.toBeInTheDocument();
+  });
+
   test('the start screen does not tell the customer that part prices stay hidden', async () => {
     renderPage();
     expect(await screen.findByRole('heading', { name: 'Build a bid' })).toBeInTheDocument();

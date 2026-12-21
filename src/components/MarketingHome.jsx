@@ -18,6 +18,32 @@ const SERVICE_LINES = [
 
   {
 
+    id: 'church',
+
+    path: '/services/church-security',
+
+    title: 'Church security',
+
+    summary:
+
+      'Alarms, cameras, and door schedules for the sanctuary, offices, and classrooms.',
+
+    icon: (
+
+      <svg aria-hidden className="h-7 w-7" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
+
+        <path strokeLinecap="round" strokeLinejoin="round" d="M3 21h18M4.5 21V9.75L12 3l7.5 6.75V21" />
+
+        <path strokeLinecap="round" strokeLinejoin="round" d="M9 21v-6h6v6" />
+
+      </svg>
+
+    ),
+
+  },
+
+  {
+
     id: 'burglar',
 
     path: '/services/burglar-alarms',

@@ -35,6 +35,28 @@ describe('renderPublicPath', () => {
     expect(html).not.toContain('The price of each part stays hidden');
   });
 
+  test('the prerendered build-a-bid page lists the questions instead of the load error', () => {
+    const html = renderPublicPath('/build-a-bid');
+    expect(html).toContain('How many Keypads do you want?');
+    expect(html).toContain('How many doors do you have?');
+    expect(html).toContain('How many motion detectors do you need?');
+    expect(html).toContain('How many smoke detectors do you need?');
+    expect(html).toContain('How many glassbreak detectors do you need?');
+    expect(html).toContain('Do you need a thermostat?');
+    expect(html).toContain('How many cameras do you need?');
+    expect(html).toContain('Count the egress doors people use to enter or leave the building.');
+    expect(html).not.toContain('Failed to load the questions.');
+  });
+
+  test('the prerendered church security page names the work, the questions, and the related systems', () => {
+    const html = renderPublicPath('/services/church-security');
+    expect(html).toContain('Church security');
+    expect(html).toContain('What does church security include?');
+    expect(html).toContain('href="/services/burglar-alarms"');
+    expect(html).toContain('href="/services/cctv"');
+    expect(html).not.toContain('Failed to load the questions.');
+  });
+
   test('the prerendered homepage names the trade, the towns, and the Leoma address', () => {
     const html = renderPublicPath('/');
     expect(html).toContain('Licensed alarm and security installation in Middle Tennessee');
