@@ -84,6 +84,14 @@ describe('public search metadata', () => {
     expect(lines).not.toContain('Disallow: /build-a-bid');
   });
 
+  test('the build-a-bid listing is an alarm estimate', () => {
+    const page = INDEXABLE_PAGES.find((item) => item.path === '/build-a-bid');
+    expect(page.title).toBe('Alarm System Estimate | Christian Security Services');
+    expect(page.description).toBe(
+      'Price a burglar alarm for your building and see one total. Doors, detectors, and up to four cameras. Tennessee alarm contractor ID 2622.'
+    );
+  });
+
   test('local business data includes the license, phone, street address, and every service city', () => {
     const data = buildLocalBusinessJsonLd();
     const served = data.areaServed.map((city) => city.name);

@@ -66,9 +66,13 @@ async function chooseSystems(user, names) {
 describe('Build a bid walkthrough', () => {
   test('lets search engines list the page', async () => {
     renderPage();
-    expect(await screen.findByRole('heading', { name: 'Build a bid' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Alarm system estimate' })).toBeInTheDocument();
     expect(document.querySelector('meta[name="robots"]')).toHaveAttribute('content', 'index, follow');
-    expect(document.title).toBe('Build a bid | Christian Security Services');
+    expect(document.title).toBe('Alarm System Estimate | Christian Security Services');
+    expect(document.querySelector('meta[name="description"]')).toHaveAttribute(
+      'content',
+      'Price a burglar alarm for your building and see one total. Doors, detectors, and up to four cameras. Tennessee alarm contractor ID 2622.'
+    );
     expect(document.querySelector('link[rel="canonical"]')).toHaveAttribute(
       'href',
       'https://www.christian-security-services.com/build-a-bid'
@@ -91,10 +95,16 @@ describe('Build a bid walkthrough', () => {
     expect(screen.queryByRole('heading', { name: 'What are you looking for?' })).not.toBeInTheDocument();
   });
 
-  test('the start screen does not tell the customer that part prices stay hidden', async () => {
+  test('the start screen explains the estimate and does not say part prices stay hidden', async () => {
     renderPage();
-    expect(await screen.findByRole('heading', { name: 'Build a bid' })).toBeInTheDocument();
-    expect(screen.getByText('Answer one question at a time. You will see one total.')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Alarm system estimate' })).toBeInTheDocument();
+    expect(screen.getByText('Build a bid')).toBeInTheDocument();
+    expect(screen.getByText('Price an alarm system for your building and see one total before you call.')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'What the total includes' })).toBeInTheDocument();
+    expect(screen.getByText(/The total is one estimate for the questions listed above/i, { selector: 'p' })).toBeInTheDocument();
+    expect(screen.getByText(/Tennessee alarm contracting company ID 2622/i, { selector: 'p' })).toBeInTheDocument();
+    expect(screen.getByText(/More than four cameras needs a custom bid/i, { selector: 'p' })).toBeInTheDocument();
+    expect(screen.getByText(/from Selmer and Savannah through Columbia to Franklin and Nashville/i, { selector: 'p' })).toBeInTheDocument();
     expect(screen.queryByText(/The price of each part stays hidden/i)).not.toBeInTheDocument();
   });
 

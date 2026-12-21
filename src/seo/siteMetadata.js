@@ -10,6 +10,7 @@
  * at the homepage. lastmod changes only when this public copy changes.
  * Church security is its own page. Each service page names related work
  * and answers a few questions. The other service pages link to it.
+ * /build-a-bid is the alarm estimate. Its title and description say so.
  */
 
 import {
@@ -350,9 +351,9 @@ export const INDEXABLE_PAGES = [
   },
   {
     path: '/build-a-bid',
-    title: 'Build a bid | Christian Security Services',
+    title: 'Alarm System Estimate | Christian Security Services',
     description:
-      'Answer a few questions about doors, detectors, and cameras. Christian Security Services shows one system total. License ID 2622.',
+      'Price a burglar alarm for your building and see one total. Doors, detectors, and up to four cameras. Tennessee alarm contractor ID 2622.',
   },
   {
     path: '/service-area',

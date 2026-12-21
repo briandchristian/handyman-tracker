@@ -13,7 +13,9 @@ import { SERVICES, SITE_ORIGIN, canonicalUrl, relatedServices } from '../seo/sit
  * One indexable page per service. Copy is specific to the trade.
  * Each page lists related services and answers a few questions.
  * The other service pages link to church security.
- * Each page also links to Custom Request, Build a Bid, the service area, and the phone.
+ * Each page also links to Custom Request, the estimate, the service area, and the phone.
+ * Burglar alarms, cameras, and church security name that link "See an alarm estimate".
+ * The other services keep the Build a Bid label.
  * Unknown slugs use the shared not-found page (noindex, no canonical).
  * They are not listed in the sitemap, and the host returns 404.html for them.
  */
@@ -27,6 +29,9 @@ export default function ServiceDetail() {
 
   const faqs = Array.isArray(service.faqs) ? service.faqs : [];
   const related = relatedServices(service);
+  const estimateLinkName = service.slug === 'burglar-alarms' || service.slug === 'cctv' || service.slug === 'church-security'
+    ? 'See an alarm estimate'
+    : 'Build a Bid';
   const jsonLd = {
     '@context': 'https://schema.org',
     '@graph': [
@@ -121,7 +126,7 @@ export default function ServiceDetail() {
             to="/build-a-bid"
             className="inline-flex justify-center items-center min-h-[48px] rounded-lg border border-emerald-600 px-6 py-3 font-semibold text-emerald-800 hover:bg-emerald-50"
           >
-            Build a Bid
+            {estimateLinkName}
           </Link>
           <a
             href={COMPANY_PHONE_TEL}

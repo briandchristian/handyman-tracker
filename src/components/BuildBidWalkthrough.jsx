@@ -5,14 +5,18 @@
  * A chosen system with no priced quick picks continues to Custom Request.
  * One question per screen, with the explanation under it.
  * The running total is the number the server returns. Part prices stay off this page.
- * The start screen tells the customer they will see one total. It does not say
- * that each part price is hidden.
+ * Search engines list this page as an alarm system estimate. The title and the
+ * heading use those words. Build a bid stays the eyebrow. The start screen
+ * tells the customer they will see one total before they call, then says the
+ * total follows the questions on the page, that the number is an estimate from license ID 2622,
+ * that more than four cameras needs a custom bid, and which towns are covered.
+ * It does not say that each part price is hidden.
  * A count of 0 is a finished answer and opens the package offer.
  * Opening that offer stores one first-party cookie and counts the person once.
  * Submit collects the same request as Custom Request and keeps this package on the bid.
  * After it is sent, the page shows the success message and a Home button.
  * More than 4 cameras asks for a custom bid and is left out of the total.
- * Search engines may list this page. The title and description match the sitemap.
+ * The title and description match the sitemap.
  * The start screen prints the questions in the first HTML response. A failed
  * load leaves that text in place. The load error appears only after Start.
  */
@@ -23,7 +27,7 @@ import API_BASE_URL from '../config/api';
 import AuthShell from './AuthShell';
 import FormStatus from './FormStatus';
 import Seo from './Seo';
-import { COMPANY_NAME } from '../constants/companyContact';
+import { INDEXABLE_PAGES } from '../seo/siteMetadata';
 import { formatPhoneNumber } from '../utils/phoneFormat';
 import { BUILD_BID_PRICE_DISCLAIMER, BUILD_BID_SYSTEMS, crawlableBuildBidQuestions, normalizeBuildBidCategories, offeredBuildBidSystems, stepsForBuildBidSelection } from '../utils/buildBid';
 import { finishCookie, finishVisitorToRecord } from '../utils/buildBidFinish';
@@ -124,6 +128,22 @@ function categoryPrompt(categories, offered) {
   if (!labels.length) return 'Choose a system.';
   if (labels.length === 1) return `Choose ${labels[0]}.`;
   return `Choose ${labels.join(', ')}, or any combination.`;
+}
+
+const BUILD_BID_PAGE = INDEXABLE_PAGES.find((page) => page.path === '/build-a-bid');
+
+function EstimateNotes() {
+  return (
+    <section className="space-y-3 text-left text-sm leading-relaxed text-slate-200" aria-labelledby="estimate-includes">
+      <h2 id="estimate-includes" className="text-base font-semibold text-white">What the total includes</h2>
+      <p>
+        The total is one estimate for the questions listed above. It comes from Christian Security Services, Tennessee alarm contracting company ID 2622, and it can change after we see the building. More than four cameras needs a custom bid.
+      </p>
+      <p>
+        We install across Middle Tennessee, from Selmer and Savannah through Columbia to Franklin and Nashville.
+      </p>
+    </section>
+  );
 }
 
 function money(value) {
@@ -307,14 +327,14 @@ export default function BuildBidWalkthrough() {
   return (
     <>
       <Seo
-        title={`Build a bid | ${COMPANY_NAME}`}
-        description="Answer a few questions about doors, detectors, and cameras. Christian Security Services shows one system total. License ID 2622."
+        title={BUILD_BID_PAGE.title}
+        description={BUILD_BID_PAGE.description}
         path="/build-a-bid"
       />
       <AuthShell
-        eyebrow="Your system"
-        title="Build a bid"
-        subtitle="Answer one question at a time. You will see one total."
+        eyebrow="Build a bid"
+        title="Alarm system estimate"
+        subtitle="Price an alarm system for your building and see one total before you call."
         contentTestId="build-bid-main"
       >
         {!started ? (
@@ -348,6 +368,7 @@ export default function BuildBidWalkthrough() {
                 Start
               </button>
             ) : null}
+            {preview.length ? <EstimateNotes /> : null}
           </div>
         ) : null}
         {started && choosing ? (

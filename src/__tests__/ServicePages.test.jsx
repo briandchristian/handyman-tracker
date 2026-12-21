@@ -5,6 +5,8 @@
  * template. Homepage service cards link to those pages.
  * Church security is its own page. Every other service page links to it
  * and each service page answers its own questions.
+ * Burglar alarms, cameras, and church security link to the estimate as
+ * "See an alarm estimate". The other services keep the Build a Bid label.
  */
 
 import { render, screen } from '@testing-library/react';
@@ -100,6 +102,21 @@ describe('public service pages', () => {
 
     renderAt('/services/home-automation');
     expect(screen.getByText(/lights, locks, and the thermostat/i)).toBeInTheDocument();
+  });
+
+  test.each([
+    '/services/burglar-alarms',
+    '/services/cctv',
+    '/services/church-security',
+  ])('%s links to the estimate in the words a searcher would use', (path) => {
+    renderAt(path);
+    expect(screen.getByRole('link', { name: 'See an alarm estimate' })).toHaveAttribute('href', '/build-a-bid');
+  });
+
+  test('a fire alarm page keeps the Build a Bid label on its own button', () => {
+    renderAt('/services/fire-alarms');
+    expect(screen.getAllByRole('link', { name: /^build a bid$/i }).length).toBeGreaterThanOrEqual(3);
+    expect(screen.queryByRole('link', { name: 'See an alarm estimate' })).not.toBeInTheDocument();
   });
 
   test('a published service page stays indexable', () => {

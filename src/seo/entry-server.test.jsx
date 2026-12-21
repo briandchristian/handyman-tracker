@@ -28,10 +28,16 @@ describe('renderPublicPath', () => {
     expect(html).not.toContain('dashboard-component');
   });
 
-  test('the prerendered build-a-bid page does not tell customers that part prices stay hidden', () => {
+  test('the prerendered build-a-bid page is an alarm estimate, not a hidden-price notice', () => {
     const html = renderPublicPath('/build-a-bid');
+    expect(html).toContain('Alarm system estimate');
     expect(html).toContain('Build a bid');
-    expect(html).toContain('Answer one question at a time. You will see one total.');
+    expect(html).toContain('Price an alarm system for your building and see one total before you call.');
+    expect(html).toContain('What the total includes');
+    expect(html).toContain('The total is one estimate for the questions listed above.');
+    expect(html).toContain('Tennessee alarm contracting company ID 2622');
+    expect(html).toContain('More than four cameras needs a custom bid.');
+    expect(html).toContain('from Selmer and Savannah through Columbia to Franklin and Nashville.');
     expect(html).not.toContain('The price of each part stays hidden');
   });
 
